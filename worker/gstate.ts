@@ -1,0 +1,64 @@
+import type { Db } from "./pgdb.js";
+import { myPartyId } from "./parties.js";
+
+function memberRow(r: any) {
+  return { id: r.id, name: r.display || r.username, sub: r.lunemo_sub, picture: r.avatar, chips: r.chips };
+}
+
+export async function buildState(db: Db, me: any): Promise<any> {
+  const { rows: fresh } = await db.query(`SELECT * FROM public.casino_sim_players WHERE id=$1`, [me.id]);
+  const player = fresh[0] ?? me;
+  const partyId = await myPartyId(db, me.id);
+  let party: any = null;
+  let members: any[] = [];
+  if (partyId) {
+    const { rows: p } = await db.query(`SELECT * FROM public.casino_sim_parties WHERE id=$1`, [partyId]);
+    const { rows: m } = await db.query(
+      `SELECT p.* FROM public.casino_sim_party_members m JOIN public.casino_sim_players p ON p.id=m.player_id WHERE m.party_id=$1 ORDER BY m.joined_at`,
+      [partyId]
+    );
+    members = m.map(memberRow);
+    if (p[0]) party = { id: p[0].id, code: p[0].code, members };
+  }
+  // tables visible: party tables + my solo tables (recent 12)
+  const { rows: tables } = partyId
+    ? await db.query(`SELECT * FROM public.casino_sim_tables WHERE party_id=$1 ORDER BY updated_at DESC LIMIT 12`, [partyId])
+    : await db.query(
+        `SELECT t.* FROM public.casino_sim_tables t JOIN public.casino_sim_table_seats s ON s.table_id=t.id WHERE s.player_id=$1 ORDER BY t.updated_at DESC LIMIT 12`,
+        [me.id]
+      );
+  const out: any[] = [];
+  for (const t of tables) {
+    const { rows: seats } = await db.query(
+      `SELECT s.seat, p.* FROM public.casino_sim_table_seats s LEFT JOIN public.casino_sim_players p ON p.id=s.player_id WHERE s.table_id=$1 ORDER BY s.seat`,
+      [t.id]
+    );
+    const { rows: bets } = await db.query(
+      `SELECT b.*, p.display AS pname FROM public.casino_sim_bets b JOIN public.casino_sim_players p ON p.id=b.player_id WHERE b.table_id=$1 AND b.round=$2 ORDER BY b.created_at`,
+      [t.id, t.round]
+    );
+    out.push({
+      id: t.id,
+      game: t.game,
+      partyId: t.party_id,
+      seats: seats.map((s: any) => ({
+        seat: s.seat,
+        player: s.id ? { id: s.id, name: s.display, sub: s.lunemo_sub, picture: s.avatar, chips: s.chips } : null
+      })),
+      round: t.round,
+      state: t.state,
+      bets: bets.map((b: any) => ({ playerId: b.player_id, playerName: b.pname, kind: b.kind, amount: b.amount, payload: b.payload })),
+      members
+    });
+  }
+  const { rows: ledger } = await db.query(
+    `SELECT id, game, delta, note, created_at AS created FROM public.casino_sim_ledger WHERE player_id=$1 ORDER BY created_at DESC LIMIT 12`,
+    [me.id]
+  );
+  return {
+    me: { id: player.id, name: player.display, sub: player.lunemo_sub, picture: player.avatar, chips: player.chips },
+    party,
+    tables: out,
+    ledger
+  };
+}
