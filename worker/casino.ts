@@ -49,10 +49,7 @@ export async function getChips(db: Db, playerId: string): Promise<number> {
 }
 
 async function takeChips(db: Db, playerId: string, amount: number, game: string, note: string): Promise<boolean> {
-  const r = await db.query(
-    `UPDATE public.casino_sim_players SET chips = chips - $2 WHERE id=$1 AND chips >= $2 RETURNING chips`,
-    [playerId, amount]
-  );
+  const r = await db.query(`UPDATE public.casino_sim_players SET chips = chips - $2 WHERE id=$1 AND chips >= $2 RETURNING chips`, [playerId, amount]);
   if (!r.rows[0]) return false;
   await db.query(`INSERT INTO public.casino_sim_ledger (player_id, game, delta, note) VALUES ($1,$2,$3,$4)`, [playerId, game, -amount, note]);
   return true;
@@ -177,3 +174,24 @@ export async function sit(db: Db, tableId: string, playerId: string, seat: numbe
   await db.query(`UPDATE public.casino_sim_table_seats SET player_id=$1 WHERE table_id=$2 AND seat=$3`, [playerId, tableId, seat]);
   await db.query(`UPDATE public.casino_sim_tables SET updated_at=now() WHERE id=$1`, [tableId]);
 }
+
+// ---------- games ----------
+async function loadTable(db: Db, tableId: string) {
+  const { rows } = await db.query(`SELECT * FROM public.casino_sim_tables WHERE id=$1`, [tableId]);
+  if (!rows[0]) throw new Error("That table is gone.");
+  return rows[0];
+}
+
+async function saveTable(db: Db, t: any) {
+  await db.query(`UPDATE public.casino_sim_tables SET state=$2, round=$3, updated_at=now() WHERE id=$1`, [t.id, JSON.stringify(t.state), t.round]);
+}
+
+function requireBet(bet: number): number {
+  const b = Math.floor(Number(bet));
+  if (!Number.isFinite(b) || b < 5 || b > 1000) throw new Error("Bets are 5-1,000 chips.");
+  return b;
+}
+
+// SLOTS - 3 reels, weighted, ~96% RTP with jackpot
+const SLOT_SYMBOLS = ["X", "Y", "Z"];
+const SLOT_W = [30, 25, 18, 12, 9, 6];
