@@ -1,4 +1,5 @@
-import { Pool } from "pg";
+import { Pool, type PoolConfig } from "pg";
+import { SUPABASE_CA } from "./supabase-ca.js";
 
 export type Db = {
   query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }>;
@@ -6,9 +7,29 @@ export type Db = {
 
 let pool: Pool | null = null;
 
+/** Supabase's shared pooler serves a chain rooted at Supabase Root 2021 CA, which
+ *  public trust stores do not include. Pin it for *.supabase.* hosts and leave
+ *  every other Postgres (local dev, self-hosted) on its own defaults. */
+function poolConfig(url: string): PoolConfig {
+  let host = "";
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return { connectionString: url, max: 4 };
+  }
+  if (!/\.supabase\.(com|co)$/.test(host)) return { connectionString: url, max: 4 };
+  try {
+    const parsed = new URL(url);
+    parsed.searchParams.delete("sslmode");
+    return { connectionString: parsed.toString(), max: 4, ssl: { ca: SUPABASE_CA } };
+  } catch {
+    return { connectionString: url, max: 4, ssl: { ca: SUPABASE_CA } };
+  }
+}
+
 export function createPgDatabase(url: string): Db {
   if (!pool || (pool as any).__url !== url) {
-    pool = new Pool({ connectionString: url, max: 4 });
+    pool = new Pool(poolConfig(url));
     (pool as any).__url = url;
   }
   const p: Pool = pool;
