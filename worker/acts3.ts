@@ -138,5 +138,5 @@ export async function kenoPlay(db: Db, me: any, t: any, body: any): Promise<{ re
     t.id, me.id, t.round, "keno", bet, JSON.stringify({ picks, draw, hits, prize })
   ]);
   await saveTable(db, { ...t, state });
-  return { result: { draw, hits, prize } } };
+  return { result: { draw, hits, prize } };
 }
