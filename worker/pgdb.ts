@@ -91,7 +91,7 @@ export async function sessionPlayer(db: Db, req: Request): Promise<any | null> {
   const m = auth.match(/^Bearer (.+)$/);
   if (!m) return null;
   const { rows } = await db.query(
-    `SELECT p.* FROM public.casino_sim_sessions s JOIN public.casino_sim_players p ON p.id=s.player_id
+    `SELECT p.* FROM public.casino_sim_sessions s JOIN public.casino_sim_players p ON p.id = s.player_id
      WHERE s.token = $1 AND s.expires_at > now() LIMIT 1`,
     [m[1]]
   );
