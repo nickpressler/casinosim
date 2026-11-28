@@ -1,2 +1,51 @@
 import type { Db } from "./pgdb.js";
-// FULL ENGINE - see local file
+import { loadTable } from "./gtables.js";
+import { crapsBet, crapsRoll, rouletteBet, rouletteSpin, slotsSpin } from "./acts1.js";
+import { blackjackBet, blackjackPlay } from "./acts2.js";
+import { baccaratDeal, kenoPlay, pokerAnte, pokerShowdown, videopokerDeal, videopokerDraw } from "./acts3.js";
+
+// Public engine API (unchanged): parties, tables, shared state, game actions.
+export { getChips } from "./chips.js";
+export { createParty, joinParty, myPartyId } from "./parties.js";
+export { buildState } from "./gstate.js";
+export { openTable, sit } from "./gtables.js";
+
+export async function doAction(db: Db, me: any, type: string, body: any): Promise<{ result?: any }> {
+  const tableId = String(body.tableId || "");
+  if (!tableId) throw new Error("Choose a table first — open one from the floor.");
+  const t = await loadTable(db, tableId);
+  const game = t.game as string;
+
+  switch (`${game}:${type}`) {
+    case "slots:spin":
+      return slotsSpin(db, me, t, body);
+    case "roulette:bet":
+      return rouletteBet(db, me, t, body);
+    case "roulette:spin":
+      return rouletteSpin(db, me, t);
+    case "craps:bet":
+      return crapsBet(db, me, t, body);
+    case "craps:roll":
+      return crapsRoll(db, me, t);
+    case "blackjack:bet":
+      return blackjackBet(db, me, t, body);
+    case "blackjack:hit":
+    case "blackjack:stand":
+    case "blackjack:double":
+      return blackjackPlay(db, me, t, type);
+    case "poker:ante":
+      return pokerAnte(db, me, t, body);
+    case "poker:showdown":
+      return pokerShowdown(db, me, t);
+    case "baccarat:deal":
+      return baccaratDeal(db, me, t, body);
+    case "videopoker:deal":
+      return videopokerDeal(db, me, t, body);
+    case "videopoker:draw":
+      return videopokerDraw(db, me, t, body);
+    case "keno:play":
+      return kenoPlay(db, me, t, body);
+    default:
+      throw new Error("Unknown action for this table.");
+  }
+}
