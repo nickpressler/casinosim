@@ -1,0 +1,99 @@
+import { Pool } from "pg";
+
+export type Db = {
+  query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }>;
+};
+
+let pool: Pool | null = null;
+
+export function createPgDatabase(url: string): Db {
+  if (!pool || (pool as any).__url !== url) {
+    pool = new Pool({ connectionString: url, max: 4 });
+    (pool as any).__url = url;
+  }
+  const p: Pool = pool;
+  return {
+    query: async (text: string, params: unknown[] = []) => {
+      const res = await p.query(text, params as any[]);
+      return { rows: res.rows };
+    }
+  };
+}
+
+export async function ensureCasinoSchema(db: Db): Promise<void> {
+  await db.query(`CREATE EXTENSION IF NOT EXISTS "pgcrypto"`);
+  await db.query(`
+  CREATE TABLE IF NOT EXISTS public.casino_sim_players (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    lunemo_sub text UNIQUE NOT NULL,
+    username text NOT NULL,
+    display text NOT NULL,
+    avatar text,
+    chips integer NOT NULL DEFAULT 10000,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS public.casino_sim_sessions (
+    token text PRIMARY KEY,
+    player_id uuid NOT NULL REFERENCES public.casino_sim_players(id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL DEFAULT now() + interval '30 days'
+  );
+  CREATE TABLE IF NOT EXISTS public.casino_sim_parties (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    code text UNIQUE NOT NULL,
+    host_id uuid NOT NULL REFERENCES public.casino_sim_players(id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS public.casino_sim_party_members (
+    party_id uuid NOT NULL REFERENCES public.casino_sim_parties(id) ON DELETE CASCADE,
+    player_id uuid NOT NULL REFERENCES public.casino_sim_players(id) ON DELETE CASCADE,
+    joined_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (party_id, player_id)
+  );
+  CREATE TABLE IF NOT EXISTS public.casino_sim_tables (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    party_id uuid REFERENCES public.casino_sim_parties(id) ON DELETE SET NULL,
+    game text NOT NULL,
+    seats integer NOT NULL DEFAULT 6,
+    round integer NOT NULL DEFAULT 1,
+    state jsonb NOT NULL DEFAULT '{}',
+    updated_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS public.casino_sim_table_seats (
+    table_id uuid NOT NULL REFERENCES public.casino_sim_tables(id) ON DELETE CASCADE,
+    seat integer NOT NULL,
+    player_id uuid REFERENCES public.casino_sim_players(id) ON DELETE SET NULL,
+    PRIMARY KEY (table_id, seat)
+  );
+  CREATE TABLE IF NOT EXISTS public.casino_sim_bets (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    table_id uuid NOT NULL REFERENCES public.casino_sim_tables(id) ON DELETE CASCADE,
+    player_id uuid NOT NULL REFERENCES public.casino_sim_players(id) ON DELETE CASCADE,
+    round integer NOT NULL DEFAULT 1,
+    kind text NOT NULL,
+    amount integer NOT NULL,
+    payload jsonb NOT NULL DEFAULT '{}',
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS public.casino_sim_ledger (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    player_id uuid NOT NULL REFERENCES public.casino_sim_players(id) ON DELETE CASCADE,
+    game text NOT NULL,
+    delta integer NOT NULL,
+    note text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  `);
+}
+
+export async function sessionPlayer(db: Db, req: Request): Promise<any | null> {
+  const auth = req.headers.get("authorization") || "";
+  const m = auth.match(/^Bearer (.+)$/);
+  if (!m) return null;
+  const { rows } = await db.query(
+    `SELECT p.* FROM public.casino_sim_sessions s JOIN public.casino_sim_players p ON p.id=s.player_id
+     WHERE s.token = $1 AND s.expires_at > now() LIMIT 1`,
+    [m[1]]
+  );
+  return rows[0] ?? null;
+}
