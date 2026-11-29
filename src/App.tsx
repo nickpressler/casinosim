@@ -4,29 +4,24 @@ import {
   authenticateLunemo,
   createParty,
   fetchState,
+  getToken,
   joinParty,
   leaveParty,
   lunemoConfig,
   logout,
   openTable,
-  sitAt,
   setToken,
-  getToken,
+  sitAt,
   type GameState,
   type SharedTable
 } from "./api";
 import { readLunemoCallback, startLunemoSignIn } from "./lunemo";
+import { FloorPlan, ROOMS, type Room } from "./floorplan";
 
-const GAMES = [
-  { id: "slots", art: "🎰", name: "Slots", blurb: "Six machines side-by-side. Spin together, win together.", shape: "row" },
-  { id: "roulette", art: "🎡", name: "Roulette", blurb: "One European wheel. Everybody's bets ride the same spin.", shape: "oval" },
-  { id: "craps", art: "🎲", name: "Craps", blurb: "One hot table, shared dice, pass-line crew energy.", shape: "oval" },
-  { id: "blackjack", art: "🂡", name: "Blackjack", blurb: "Same table, same dealer. Your hand is your own.", shape: "arc" },
-  { id: "poker", art: "♠️", name: "Texas Hold'em", blurb: "Same felt, shared community cards, party showdown.", shape: "oval" },
-  { id: "baccarat", art: "🃏", name: "Baccarat", blurb: "Player vs banker. Bet the side, sweat the squeeze.", shape: "arc" },
-  { id: "videopoker", art: "🎴", name: "Video Poker", blurb: "Jacks or better. Solo hands, visible to the party.", shape: "row" },
-  { id: "keno", art: "🔮", name: "Keno", blurb: "Pick 5, sweat 20. Lounge game with the crew.", shape: "oval" }
-];
+type Member = NonNullable<GameState["party"]>["members"][number];
+type Party = NonNullable<GameState["party"]>;
+
+const roomById = (id: string | null): Room => ROOMS.find((r) => r.id === id) ?? ROOMS[0];
 
 function useGameState() {
   const [state, setState] = useState<GameState | null>(null);
@@ -45,7 +40,7 @@ function useGameState() {
       if (/Not signed in|401/.test(e?.message || "")) {
         setToken(null);
         setState(null);
-      } else setError(e?.message || "Could not load the floor.");
+      } else setError(e?.message || "Could not reach the floor.");
     } finally {
       setLoading(false);
     }
@@ -58,26 +53,135 @@ function useGameState() {
   return { state, setState, error, setError, loading, refresh };
 }
 
-function avatar(m: { name: string; picture: string | null }) {
-  return m.picture ? <img className="avatar" src={m.picture} alt="" /> : <span className="avatar">🎭</span>;
+function Avatar({ m }: { m: { name: string; picture: string | null } }) {
+  if (m.picture) return <img className="avatar" src={m.picture} alt="" />;
+  return <span className="avatar">{(m.name || "?").slice(0, 1).toUpperCase()}</span>;
 }
 
-/** Top-down table layout with seat + friend markers. Shown BEFORE joining a game. */
+function TopBar({
+  me,
+  party,
+  onSignOut
+}: {
+  me?: GameState["me"];
+  party?: Party | null;
+  onSignOut?: () => void;
+}) {
+  return (
+    <header className="topbar">
+      <div className="brand">
+        <div className="monogram">CS</div>
+        <div>
+          <h1>Casino Sim</h1>
+          <p>Las Vegas · Private Floor</p>
+        </div>
+      </div>
+      <div className="topbar-actions">
+        {me ? (
+          <>
+            {party && (
+              <span className="tag">
+                Party <b>{party.code}</b>
+              </span>
+            )}
+            <span className="tag">
+              <b>{me.chips.toLocaleString()}</b> chips
+            </span>
+            <span className="who">{me.name}</span>
+            {onSignOut && (
+              <button className="btn ghost small" onClick={onSignOut}>
+                Sign out
+              </button>
+            )}
+          </>
+        ) : (
+          <span className="eyebrow" style={{ letterSpacing: "0.26em" }}>
+            By invitation
+          </span>
+        )}
+      </div>
+    </header>
+  );
+}
+
+/* ——— the plan ——— */
+
+function FloorSection({
+  selected,
+  onSelect,
+  signedIn,
+  onEnter,
+  counts
+}: {
+  selected: string;
+  onSelect: (id: string) => void;
+  signedIn: boolean;
+  onEnter: () => void;
+  counts?: Record<string, number>;
+}) {
+  const room = roomById(selected);
+  return (
+    <section>
+      <div className="section-head">
+        <div>
+          <span className="numeral">I</span>
+          <h2>The Floor</h2>
+        </div>
+        <p className="muted">Eight rooms, one roof. Select a room on the plan; the brass line marks your table.</p>
+      </div>
+      <FloorPlan active={room.id} onPick={onSelect} tables={counts} />
+      <div className="floor-list">
+        {ROOMS.map((r) => (
+          <button key={r.id} className={r.id === room.id ? "is-active" : ""} onClick={() => onSelect(r.id)}>
+            {r.name}
+            <span>{r.numeral}</span>
+          </button>
+        ))}
+      </div>
+      <div className="floor-readout">
+        <div>
+          <span className="eyebrow">
+            Room {room.numeral} · {room.note}
+          </span>
+          <h3>{room.name}</h3>
+          <p className="muted">{room.blurb}</p>
+        </div>
+        <div className="readout-actions">
+          <span className="stakes">{room.stakes}</span>
+          <button className="btn" onClick={onEnter}>
+            {signedIn ? "Enter the room" : "Sign in to play"}
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ——— table layout ——— */
+
 function TableLayout({ table, meId, onSit }: { table: SharedTable; meId: string; onSit: (seat: number) => void }) {
   const seats = table.seats;
   const cx = 200;
   const cy = 110;
   const rx = table.game === "slots" || table.game === "videopoker" ? 150 : 130;
   const ry = 62;
+  const centre =
+    table.game === "roulette"
+      ? `№ ${table.state?.number ?? "—"}`
+      : table.game === "craps"
+      ? table.state?.point
+        ? `Point ${table.state.point}`
+        : "Come out"
+      : "Place your bets";
   return (
-    <svg viewBox="0 0 400 220" className="table-svg" role="img" aria-label={`${table.game} table layout`}>
-      <text x={cx} y={30} textAnchor="middle" className="felt-label">
-        {table.game.toUpperCase()} · ROUND {table.round}
+    <svg viewBox="-28 -34 456 288" className="table-svg" role="img" aria-label={`${table.game} table layout`}>
+      <text x={cx} y={26} textAnchor="middle" className="felt-label">
+        {table.game} · round {table.round}
       </text>
-      <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill="none" stroke="rgba(245,196,81,0.7)" strokeWidth={2.5} />
-      <ellipse cx={cx} cy={cy} rx={rx - 18} ry={ry - 18} fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth={1} />
-      <text x={cx} y={cy + 5} textAnchor="middle" className="felt-label">
-        {table.game === "roulette" ? `№ ${table.state?.number ?? "—"}` : table.game === "craps" ? (table.state?.point ? `POINT ${table.state.point}` : "COME OUT") : "PLACE YOUR BETS"}
+      <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill="none" stroke="rgba(226,200,148,0.6)" strokeWidth={1.4} />
+      <ellipse cx={cx} cy={cy} rx={rx - 18} ry={ry - 18} fill="none" stroke="rgba(243,238,228,0.16)" strokeWidth={1} />
+      <text x={cx} y={cy + 4} textAnchor="middle" className="felt-label">
+        {centre}
       </text>
       {seats.map((s) => {
         const i = s.seat;
@@ -92,15 +196,15 @@ function TableLayout({ table, meId, onSit }: { table: SharedTable; meId: string;
               cx={x}
               cy={y}
               r={17}
-              fill={s.player ? "#f5c451" : "rgba(0,0,0,0.55)"}
-              stroke={isFriend ? "#ffe9a8" : isMe ? "#39e6c3" : "rgba(255,255,255,0.5)"}
-              strokeWidth={isFriend || isMe ? 3 : 1.5}
+              fill={s.player ? "#b9924a" : "rgba(8,9,10,0.55)"}
+              stroke={isFriend || isMe ? "#f3eee4" : "rgba(243,238,228,0.32)"}
+              strokeWidth={isFriend || isMe ? 2 : 1}
               className={isFriend ? "friend-dot" : undefined}
             />
-            <text x={x} y={y + 4} textAnchor="middle" fontSize={11} fontWeight={800} fill={s.player ? "#111" : "#fff"}>
+            <text x={x} y={y + 4} textAnchor="middle" fontSize={11} fontWeight={600} fill={s.player ? "#14110a" : "#f3eee4"}>
               {s.player ? (s.player.name || "?").slice(0, 1).toUpperCase() : i + 1}
             </text>
-            <text x={x} y={y + 30} textAnchor="middle" fontSize={10} fill={isFriend ? "#ffe9a8" : "rgba(255,255,255,0.8)"}>
+            <text x={x} y={y + 31} textAnchor="middle" fontSize={9} letterSpacing={1} fill={isFriend ? "#e2c894" : "rgba(243,238,228,0.62)"}>
               {s.player ? (isMe ? "you" : s.player.name.split(" ")[0]) : `seat ${i + 1}`}
             </text>
           </g>
@@ -110,22 +214,24 @@ function TableLayout({ table, meId, onSit }: { table: SharedTable; meId: string;
   );
 }
 
-function Card({ c, red }: { c: string; red?: boolean }) {
-  if (c === "🂠") return <div className="pcard down">✦</div>;
-  const isRed = c.includes("♥") || c.includes("♦");
-  return <div className={`pcard ${isRed || red ? "red" : ""}`}>{c}</div>;
-}
+/* ——— game pieces ——— */
 
-function BetChips({ value, onPick }: { value: number; onPick: (n: number) => void }) {
+function BetChips({ onPick }: { value: number; onPick: (n: number) => void }) {
   return (
-    <div className="chip-row">
+    <div className="chips">
       {[5, 25, 100, 500].map((n) => (
-        <div key={n} className={`chip c${n}`} onClick={() => onPick(n)} title={`${n} chips`}>
+        <button key={n} className={`chip c${n}`} onClick={() => onPick(n)} title={`${n} chips`}>
           {n}
-        </div>
+        </button>
       ))}
     </div>
   );
+}
+
+function Card({ c }: { c: string; red?: boolean }) {
+  if (c === "🂠") return <div className="pcard down">✦</div>;
+  const isRed = c.includes("♥") || c.includes("♦");
+  return <div className={`pcard ${isRed ? "red" : ""}`}>{c}</div>;
 }
 
 function SlotsView({ table, refresh }: { table: SharedTable; refresh: () => void }) {
@@ -143,37 +249,47 @@ function SlotsView({ table, refresh }: { table: SharedTable; refresh: () => void
       setSpinning(false);
     }
   };
-  const entries = Object.entries<any>(spins);
   return (
-    <div className="grid">
-      <div className="card">
+    <div className="game-grid">
+      <section className="panel">
         <h3>Your machine</h3>
+        <p className="hint">Stake per spin · 5 to 500</p>
         <BetChips value={bet} onPick={setBet} />
-        <div style={{ height: 8 }} />
-        <button className="btn" onClick={spin} disabled={spinning}>{spinning ? "Spinning…" : `Spin · ${bet} chips`}</button>
-      </div>
-      <div className="card">
-        <h3>Party machines — side by side</h3>
-        <p className="muted">When you and a friend both pick slots, your reels sit next to each other and update live.</p>
-        <div className="slot-pair">
-          {table.seats.filter((s) => s.player).map((s) => {
-            const last = spins[s.player!.id];
-            return (
-              <div className="machine" key={s.seat}>
-                <div className="row">{avatar(s.player!)}<strong>{s.player!.name}</strong><span className="muted">seat {s.seat + 1}</span></div>
-                <div style={{ height: 8 }} />
-                <div className="reels">
-                  {(last?.spin || ["🎰", "🎰", "🎰"]).map((sym: string, i: number) => (
-                    <div className="reel" key={i}>{sym}</div>
-                  ))}
+        <div style={{ height: 18 }} />
+        <button className="btn" onClick={spin} disabled={spinning}>
+          {spinning ? "Spinning…" : `Spin · ${bet}`}
+        </button>
+      </section>
+      <section className="panel">
+        <h3>Machines at this table</h3>
+        <p className="hint">Every seated player's last spin, side by side.</p>
+        <div className="machines">
+          {table.seats
+            .filter((s) => s.player)
+            .map((s) => {
+              const last = spins[s.player!.id];
+              return (
+                <div className="machine" key={s.seat}>
+                  <div className="spread">
+                    <span className="who">{s.player!.name}</span>
+                    <span className="fine">Seat {s.seat + 1}</span>
+                  </div>
+                  <div className="reels" style={{ marginTop: 12 }}>
+                    {(last?.spin || ["🍒", "🍒", "🍒"]).map((sym: string, i: number) => (
+                      <div className="reel" key={i}>
+                        {sym}
+                      </div>
+                    ))}
+                  </div>
+                  <p className="fine" style={{ margin: "10px 0 0" }}>
+                    {last ? `Stake ${last.bet} · ${last.win > 0 ? `paid ${last.win}` : "no pay"}` : "No spin yet"}
+                  </p>
                 </div>
-                <p className="muted">{last ? `bet ${last.bet} · ${last.win > 0 ? `won ${last.win} 🎉` : "no win"}` : "no spin yet"}</p>
-              </div>
-            );
-          })}
-          {!entries.length && <p className="muted">No spins yet. Be the first.</p>}
+              );
+            })}
+          {!table.seats.some((s) => s.player) && <p className="muted">Take a seat to open a machine.</p>}
         </div>
-      </div>
+      </section>
     </div>
   );
 }
@@ -199,35 +315,68 @@ function RouletteView({ table, refresh }: { table: SharedTable; refresh: () => v
       alert(e.message);
     }
   };
+  const bets: [string, string][] = [
+    ["straight", `№ ${num} · 35:1`],
+    ["red", "Red · 1:1"],
+    ["black", "Black · 1:1"],
+    ["even", "Even"],
+    ["odd", "Odd"],
+    ["low", "1–18"],
+    ["high", "19–36"],
+    ["dozen1", "First 12"],
+    ["dozen2", "Second 12"]
+  ];
   return (
-    <div className="grid">
-      <div className="card" style={{ textAlign: "center" }}>
+    <div className="game-grid">
+      <section className="panel" style={{ textAlign: "center" }}>
+        <h3>European wheel</h3>
+        <p className="hint">One wheel, one spin, the whole room.</p>
         <div className="wheel" style={{ transform: `rotate(${spin}deg)` }}>
           <div className="wheel-center">{table.state?.number ?? "—"}</div>
         </div>
-        <p className="muted">The same wheel for everyone at this table. Last: {table.state?.history?.slice(0, 5).join(" · ") || "—"}</p>
-        <button className="btn" onClick={doSpin}>Spin the shared wheel</button>
-      </div>
-      <div className="card">
-        <h3>Bets this round ({table.bets.length})</h3>
-        <div className="row">
+        <p className="fine" style={{ marginBottom: 16 }}>
+          Last · {table.state?.history?.slice(0, 6).join(" · ") || "—"}
+        </p>
+        <button className="btn" onClick={doSpin}>
+          Spin the wheel
+        </button>
+      </section>
+      <section className="panel">
+        <h3>
+          Bets this round <span className="fine">({table.bets.length})</span>
+        </h3>
+        <div className="row" style={{ marginBottom: 16 }}>
           <BetChips value={amount} onPick={setAmount} />
-          <input type="number" min={0} max={36} value={num} onChange={(e) => setNum(Number(e.target.value))} style={{ width: 90 }} title="Straight-up number" />
+          <input
+            type="number"
+            min={0}
+            max={36}
+            value={num}
+            onChange={(e) => setNum(Number(e.target.value))}
+            style={{ width: 88 }}
+            title="Straight-up number"
+          />
         </div>
-        <div style={{ height: 8 }} />
-        <div className="grid" style={{ gridTemplateColumns: "repeat(3,1fr)" }}>
-          {["straight", "red", "black", "even", "odd", "low", "high", "dozen1", "dozen2"].map((k) => (
-            <button key={k} className={`betbtn ${k === "red" ? "red" : k === "black" ? "black" : k === "straight" ? "green" : ""}`} onClick={() => doBet(k)}>{k === "straight" ? `№ ${num} 35:1` : k}</button>
+        <div className="bets">
+          {bets.map(([k, label]) => (
+            <button key={k} className={`bet ${k}`} onClick={() => doBet(k)}>
+              {label}
+            </button>
           ))}
         </div>
-        <div style={{ height: 10 }} />
+        <div style={{ height: 16 }} />
         <div className="bet-list">
           {table.bets.map((b, i) => (
-            <div key={i} className="row"><strong>{b.playerName}</strong><span className="muted">{b.kind} · {b.amount}</span></div>
+            <div key={i}>
+              <strong>{b.playerName}</strong>
+              <span>
+                {b.kind} · {b.amount}
+              </span>
+            </div>
           ))}
-          {!table.bets.length && <span className="muted">No bets yet — yours and your friends' show up here together.</span>}
+          {!table.bets.length && <span className="muted">No bets on the felt yet.</span>}
         </div>
-      </div>
+      </section>
     </div>
   );
 }
@@ -253,29 +402,44 @@ function CrapsView({ table, refresh }: { table: SharedTable; refresh: () => void
   const [d1, d2] = table.state?.dice || [1, 6];
   const faces = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
   return (
-    <div className="grid">
-      <div className="card" style={{ textAlign: "center" }}>
-        <div className="dice">{faces[d1 - 1]} {faces[d2 - 1]}</div>
-        <h3>{table.state?.point ? `Point is ${table.state.point}` : "Come-out roll"}</h3>
-        <p className="muted">Shared dice for the whole table · {table.state?.history?.slice(0, 4).join(" · ") || "no rolls yet"}</p>
-        <div className="row" style={{ justifyContent: "center" }}>
+    <div className="game-grid">
+      <section className="panel" style={{ textAlign: "center" }}>
+        <h3>Come-out roll</h3>
+        <p className="hint">{table.state?.point ? `Point is ${table.state.point}` : "The table is waiting on a point."}</p>
+        <div className="dice">
+          {faces[d1 - 1]} {faces[d2 - 1]}
+        </div>
+        <p className="fine" style={{ margin: "16px 0" }}>
+          {table.state?.history?.slice(0, 4).join(" · ") || "No rolls yet"}
+        </p>
+        <div className="chips" style={{ justifyContent: "center", marginBottom: 16 }}>
           <BetChips value={amount} onPick={setAmount} />
         </div>
-        <div style={{ height: 8 }} />
         <div className="row" style={{ justifyContent: "center" }}>
-          <button className="btn ghost" onClick={bet}>Bet pass line · {amount}</button>
-          <button className="btn" onClick={roll}>Roll the dice</button>
+          <button className="btn ghost" onClick={bet}>
+            Pass line · {amount}
+          </button>
+          <button className="btn" onClick={roll}>
+            Roll the dice
+          </button>
         </div>
-      </div>
-      <div className="card">
-        <h3>Table bets ({table.bets.length})</h3>
+      </section>
+      <section className="panel">
+        <h3>
+          On the line <span className="fine">({table.bets.length})</span>
+        </h3>
         <div className="bet-list">
           {table.bets.map((b, i) => (
-            <div key={i} className="row"><strong>{b.playerName}</strong><span className="muted">{b.kind} · {b.amount}</span></div>
+            <div key={i}>
+              <strong>{b.playerName}</strong>
+              <span>
+                {b.kind} · {b.amount}
+              </span>
+            </div>
           ))}
-          {!table.bets.length && <span className="muted">Nobody's on the line yet.</span>}
+          {!table.bets.length && <span className="muted">Nobody on the line yet.</span>}
         </div>
-      </div>
+      </section>
     </div>
   );
 }
@@ -293,43 +457,56 @@ function BlackjackView({ table, meId, refresh }: { table: SharedTable; meId: str
     }
   };
   return (
-    <div className="grid">
-      <div className="card">
+    <div className="game-grid">
+      <section className="panel">
         <h3>Dealer</h3>
-        <div className="playing-cards">
+        <p className="hint">One shoe, every seat.</p>
+        <div className="cards">
           {(table.state?.dealer || ["🂠", "🂠"]).map((c: string, i: number) => (
             <Card key={i} c={mine?.live ? (i === 1 ? "🂠" : c) : c} />
           ))}
         </div>
-        <p className="muted">Same dealer for every seat at this table.</p>
-        {!mine?.live && (
-          <div className="row">
+        <div style={{ height: 18 }} />
+        {!mine?.live ? (
+          <>
             <BetChips value={amount} onPick={setAmount} />
-            <button className="btn" onClick={() => call("bet", { amount })}>Deal · {amount}</button>
-          </div>
-        )}
-        {mine?.live && (
+            <div style={{ height: 16 }} />
+            <button className="btn" onClick={() => call("bet", { amount })}>
+              Deal · {amount}
+            </button>
+          </>
+        ) : (
           <div className="row">
-            <button className="btn" onClick={() => call("hit")}>Hit</button>
-            <button className="btn ghost" onClick={() => call("stand")}>Stand</button>
-            <button className="btn ghost" onClick={() => call("double")}>Double</button>
+            <button className="btn" onClick={() => call("hit")}>
+              Hit
+            </button>
+            <button className="btn ghost" onClick={() => call("stand")}>
+              Stand
+            </button>
+            <button className="btn ghost" onClick={() => call("double")}>
+              Double
+            </button>
           </div>
         )}
-      </div>
-      <div className="card">
+      </section>
+      <section className="panel">
         <h3>Seats at this table</h3>
+        <p className="hint">Your cards stay your own; the dealer belongs to everyone.</p>
         {Object.entries<any>(hands).map(([pid, h]) => (
-          <div key={pid} style={{ marginBottom: 10 }}>
-            <div className="row"><strong>{h.name}</strong><span className="muted">bet {h.bet}</span></div>
-            <div className="playing-cards" style={{ marginTop: 6 }}>
+          <div key={pid} style={{ marginBottom: 16 }}>
+            <div className="spread" style={{ marginBottom: 8 }}>
+              <strong style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 400 }}>{h.name}</strong>
+              <span className="fine">bet {h.bet}</span>
+            </div>
+            <div className="cards">
               {h.cards.map((c: string, i: number) => (
                 <Card key={i} c={c} />
               ))}
             </div>
           </div>
         ))}
-        {!Object.keys(hands).length && <p className="muted">No hands yet. Deal in and your friends see your cards live.</p>}
-      </div>
+        {!Object.keys(hands).length && <p className="muted">No hands yet. Deal in and your party sees your cards.</p>}
+      </section>
     </div>
   );
 }
@@ -349,36 +526,48 @@ function PokerView({ table, meId, refresh }: { table: SharedTable; meId: string;
     }
   };
   return (
-    <div className="grid">
-      <div className="card">
-        <h3>Community cards (shared)</h3>
-        <div className="playing-cards">
-          {community.length ? community.map((c, i) => <Card key={i} c={c} />) : <span className="muted">No flop yet — ante to deal one for the table.</span>}
+    <div className="game-grid">
+      <section className="panel">
+        <h3>The board</h3>
+        <p className="hint">Community cards belong to the table.</p>
+        <div className="cards">
+          {community.length ? community.map((c, i) => <Card key={i} c={c} />) : <span className="muted">No flop yet — ante to deal the board.</span>}
         </div>
-        <div style={{ height: 10 }} />
-        <div className="row">
-          <BetChips value={amount} onPick={setAmount} />
-          <button className="btn" onClick={() => call("ante", { amount })}>Ante · {amount}</button>
-          <button className="btn ghost" onClick={() => call("showdown")}>Showdown</button>
+        <div style={{ height: 18 }} />
+        <BetChips value={amount} onPick={setAmount} />
+        <div className="row" style={{ marginTop: 16 }}>
+          <button className="btn" onClick={() => call("ante", { amount })}>
+            Ante · {amount}
+          </button>
+          <button className="btn ghost" onClick={() => call("showdown")}>
+            Showdown
+          </button>
         </div>
-        {table.state?.lastWinner && <p className="muted">Last: {table.state.lastWinner.map((w: any) => `${w.name} — ${w.hand}`).join(" · ")}</p>}
-      </div>
-      <div className="card">
+        {table.state?.lastWinner && (
+          <p className="muted" style={{ marginTop: 16 }}>
+            Last: {table.state.lastWinner.map((w: any) => `${w.name} — ${w.hand}`).join(" · ")}
+          </p>
+        )}
+      </section>
+      <section className="panel">
         <h3>Hands at the table</h3>
+        <p className="hint">Hole cards stay face down until showdown.</p>
         {Object.entries<any>(hands).map(([pid, h]) => (
-          <div key={pid} className="row" style={{ marginBottom: 8 }}>
-            <strong>{h.name}</strong>
-            <div className="playing-cards">
+          <div key={pid} style={{ marginBottom: 16 }}>
+            <div className="spread" style={{ marginBottom: 8 }}>
+              <strong style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 400 }}>{h.name}</strong>
+              <span className="fine">ante {h.bet}</span>
+            </div>
+            <div className="cards">
               {h.cards.map((c: string, i: number) => (
                 <Card key={i} c={pid === meId ? c : "🂠"} />
               ))}
             </div>
-            <span className="muted">ante {h.bet}</span>
           </div>
         ))}
-        {!Object.keys(hands).length && <p className="muted">Nobody's in. Your hole cards stay hidden; the board is shared.</p>}
-        {mine && <p className="muted">Your hand: {mine.cards.join(" ")} — only you see it until showdown.</p>}
-      </div>
+        {!Object.keys(hands).length && <p className="muted">Nobody in yet.</p>}
+        {mine && <p className="fine">Your hand · {mine.cards.join(" ")}</p>}
+      </section>
     </div>
   );
 }
@@ -396,26 +585,39 @@ function BaccaratView({ table, refresh }: { table: SharedTable; refresh: () => v
     }
   };
   return (
-    <div className="grid">
-      <div className="card">
-        <h3>Squeeze</h3>
+    <div className="game-grid">
+      <section className="panel">
+        <h3>The shoe</h3>
+        <p className="hint">Take a side, then let the salon deal.</p>
         <div className="row">
           <select value={side} onChange={(e) => setSide(e.target.value)}>
-            <option value="player">Player 1:1</option>
-            <option value="banker">Banker 0.95:1</option>
-            <option value="tie">Tie 8:1</option>
+            <option value="player">Player · 1:1</option>
+            <option value="banker">Banker · 0.95:1</option>
+            <option value="tie">Tie · 8:1</option>
           </select>
           <BetChips value={amount} onPick={setAmount} />
-          <button className="btn" onClick={deal}>Deal · {amount}</button>
         </div>
-      </div>
-      <div className="card">
-        <h3>Last hand {table.state?.winner ? `— ${table.state.winner} won` : ""}</h3>
-        <p className="muted">Player</p>
-        <div className="playing-cards">{(table.state?.player || []).map((c: string, i: number) => <Card key={i} c={c} />)}</div>
-        <p className="muted">Banker</p>
-        <div className="playing-cards">{(table.state?.banker || []).map((c: string, i: number) => <Card key={i} c={c} />)}</div>
-      </div>
+        <div style={{ height: 18 }} />
+        <button className="btn" onClick={deal}>
+          Deal · {amount}
+        </button>
+      </section>
+      <section className="panel">
+        <h3>Last hand {table.state?.winner ? `— ${table.state.winner}` : ""}</h3>
+        <p className="hint">Player</p>
+        <div className="cards">
+          {(table.state?.player || []).map((c: string, i: number) => (
+            <Card key={i} c={c} />
+          ))}
+        </div>
+        <div style={{ height: 16 }} />
+        <p className="hint">Banker</p>
+        <div className="cards">
+          {(table.state?.banker || []).map((c: string, i: number) => (
+            <Card key={i} c={c} />
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
@@ -434,24 +636,41 @@ function VideoPokerView({ table, meId, refresh }: { table: SharedTable; meId: st
     }
   };
   return (
-    <div className="card">
-      <h3>Video poker — Jacks or better</h3>
-      {!mine ? (
-        <div className="row"><BetChips value={amount} onPick={setAmount} /><button className="btn" onClick={() => call("deal", { amount })}>Deal · {amount}</button></div>
-      ) : (
-        <>
-          <div className="playing-cards">
-            {mine.cards.map((c: string, i: number) => (
-              <div key={i} onClick={() => setHold((h) => h.map((v, j) => (j === i ? !v : v)))} style={{ cursor: "pointer", opacity: hold[i] ? 1 : 0.75 }}>
-                <Card c={c} />
-                <div className="muted" style={{ textAlign: "center" }}>{hold[i] ? "HELD" : "tap to hold"}</div>
-              </div>
-            ))}
+    <div className="game-stack">
+      <section className="panel">
+        <h3>Jacks or better</h3>
+        <p className="hint">Hold what you like, then draw once.</p>
+        {!mine ? (
+          <div className="row">
+            <BetChips value={amount} onPick={setAmount} />
+            <button className="btn" onClick={() => call("deal", { amount })}>
+              Deal · {amount}
+            </button>
           </div>
-          <div style={{ height: 8 }} />
-          <button className="btn" onClick={() => call("draw", { hold })}>Draw</button>
-        </>
-      )}
+        ) : (
+          <>
+            <div className="cards">
+              {mine.cards.map((c: string, i: number) => (
+                <button
+                  key={i}
+                  className="card-hold"
+                  onClick={() => setHold((h) => h.map((v, j) => (j === i ? !v : v)))}
+                  style={{ background: "none", border: 0, padding: 0, cursor: "pointer", opacity: hold[i] ? 1 : 0.6 }}
+                >
+                  <Card c={c} />
+                  <span className="fine" style={{ display: "block", textAlign: "center", marginTop: 6 }}>
+                    {hold[i] ? "held" : "hold"}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div style={{ height: 18 }} />
+            <button className="btn" onClick={() => call("draw", { hold })}>
+              Draw
+            </button>
+          </>
+        )}
+      </section>
     </div>
   );
 }
@@ -471,37 +690,149 @@ function KenoView({ table, refresh }: { table: SharedTable; refresh: () => void 
   };
   const draw: number[] = table.state?.draw || [];
   return (
-    <div className="grid">
-      <div className="card">
-        <h3>Pick 5 (you have {picks.length})</h3>
+    <div className="game-grid">
+      <section className="panel">
+        <h3>Pick five</h3>
+        <p className="hint">{picks.length} of 5 chosen · 20 numbers drawn</p>
         <div className="numgrid">
           {Array.from({ length: 40 }, (_, i) => i + 1).map((n) => (
-            <button key={n} className={picks.includes(n) ? "on" : ""} onClick={() => toggle(n)}>{n}</button>
+            <button key={n} className={picks.includes(n) ? "on" : ""} onClick={() => toggle(n)}>
+              {n}
+            </button>
           ))}
         </div>
-        <div style={{ height: 8 }} />
-        <div className="row"><BetChips value={amount} onPick={setAmount} /><button className="btn" onClick={play}>Play keno · {amount}</button></div>
-      </div>
-      <div className="card">
+        <div style={{ height: 18 }} />
+        <div className="row">
+          <BetChips value={amount} onPick={setAmount} />
+          <button className="btn" onClick={play}>
+            Play · {amount}
+          </button>
+        </div>
+      </section>
+      <section className="panel">
         <h3>Last draw</h3>
-        <p>{draw.length ? draw.join(" · ") : "No draw yet."}</p>
-        {Object.values<any>(table.state?.lastPicks || {}).map((e, i) => (
-          <p className="muted" key={i}>{e.name}: {e.picks.join(", ")} → {e.hits}/5 · +{e.prize}</p>
-        ))}
-      </div>
+        <p className="hint">The board is shared with your party.</p>
+        <p style={{ fontFamily: "var(--display)", fontSize: 24, letterSpacing: "0.06em", lineHeight: 1.5 }}>
+          {draw.length ? draw.join(" · ") : "No draw yet"}
+        </p>
+        <div className="bet-list" style={{ marginTop: 14 }}>
+          {Object.values<any>(table.state?.lastPicks || {}).map((e, i) => (
+            <div key={i}>
+              <strong>{e.name}</strong>
+              <span>
+                {e.picks.join(", ")} → {e.hits}/5 · +{e.prize}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
 
+/* ——— party & activity ——— */
+
+function PartyPanel({
+  party,
+  busy,
+  onCreate,
+  onJoin,
+  onLeave
+}: {
+  party: Party | null;
+  busy: boolean;
+  onCreate: () => void;
+  onJoin: (code: string) => void;
+  onLeave: () => void;
+}) {
+  const [code, setCode] = useState("");
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h3>Your party</h3>
+        <span className="eyebrow">Six letters</span>
+      </div>
+      {!party ? (
+        <>
+          <p className="sub">Open a party and your friends take the seats beside you.</p>
+          <div className="party-form">
+            <button className="btn small" onClick={onCreate} disabled={busy}>
+              Create
+            </button>
+            <input
+              placeholder="CODE"
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              maxLength={8}
+              aria-label="Party code"
+            />
+            <button className="btn ghost small" onClick={() => onJoin(code)} disabled={busy || !code}>
+              Join
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="spread">
+            <span className="code">{party.code}</span>
+            <button className="btn ghost small" onClick={onLeave} disabled={busy}>
+              Leave
+            </button>
+          </div>
+          <div className="members">
+            {party.members.map((m: Member) => (
+              <span className="member" key={m.id}>
+                <Avatar m={m} />
+                <b>{m.name}</b>
+                {m.chips.toLocaleString()}
+              </span>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function ActivityPanel({ ledger }: { ledger: GameState["ledger"] }) {
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h3>The book</h3>
+        <span className="eyebrow">Tonight</span>
+      </div>
+      <div className="ledger">
+        {ledger.map((l) => (
+          <div key={l.id}>
+            <span>
+              <b>{l.game}</b> · {l.note}
+            </span>
+            <span className={l.delta > 0 ? "up" : "down"}>
+              {l.delta > 0 ? "+" : ""}
+              {l.delta}
+            </span>
+          </div>
+        ))}
+        {!ledger.length && <span className="muted">The book is clean. Nothing played yet.</span>}
+      </div>
+    </section>
+  );
+}
+
+/* ——— app ——— */
+
 export default function App() {
   const { state, error, setError, loading, refresh } = useGameState();
   const [cfg, setCfg] = useState<{ enabled: boolean; issuer: string; clientId: string } | null>(null);
-  const [view, setView] = useState<{ game: string; tableId: string | null }>({ game: "slots", tableId: null });
-  const [joinCode, setJoinCode] = useState("");
+  const [selected, setSelected] = useState("roulette");
+  const [room, setRoom] = useState<string | null>(null);
+  const [tableId, setTableId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    lunemoConfig().then(setCfg).catch(() => setCfg({ enabled: true, issuer: "https://lunemo.vercel.app", clientId: "casinosim" }));
+    lunemoConfig()
+      .then(setCfg)
+      .catch(() => setCfg({ enabled: true, issuer: "https://lunemo.vercel.app", clientId: "casinosim" }));
   }, []);
 
   useEffect(() => {
@@ -523,11 +854,14 @@ export default function App() {
   }, [cfg]);
 
   const me = state?.me;
-  const tablesForGame = useMemo(
-    () => (state?.tables || []).filter((t) => t.game === view.game),
-    [state, view.game]
-  );
-  const activeTable = (state?.tables || []).find((t) => t.id === view.tableId) || null;
+  const tables = state?.tables || [];
+  const activeTable = tables.find((t) => t.id === tableId) || null;
+  const roomTables = useMemo(() => tables.filter((t) => t.game === room), [tables, room]);
+  const counts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const t of tables) c[t.game] = (c[t.game] || 0) + 1;
+    return c;
+  }, [tables]);
 
   const wrap = async (fn: () => Promise<any>) => {
     setBusy(true);
@@ -544,10 +878,21 @@ export default function App() {
     }
   };
 
-  if (loading || busy) {
+  const signIn = () => cfg && startLunemoSignIn(cfg.issuer, cfg.clientId);
+  const openRoom = (id: string) => {
+    setSelected(id);
+    if (!me) return signIn();
+    setRoom(id);
+    setTableId(null);
+  };
+
+  if (loading || (busy && !me)) {
     return (
-      <div className="wrap">
-        <div className="hero"><h2>Felt, neon & <em>your crew.</em></h2><p>Loading the casino floor…</p></div>
+      <div className="loading">
+        <div>
+          <span className="eyebrow">Casino Sim</span>
+          <h1>Opening the floor…</h1>
+        </div>
       </div>
     );
   }
@@ -555,157 +900,213 @@ export default function App() {
   if (!me) {
     return (
       <>
-        <div className="topbar">
-          <div className="brand"><div className="brand-mark">🎲</div><div><h1>Casino Sim</h1><p>multiplayer Vegas · Lunemo sign-in</p></div></div>
-        </div>
-        <div className="wrap">
-          <div className="hero">
-            <h2>A gorgeous Vegas night, <em>with your party.</em></h2>
-            <p>Slots side-by-side, one shared roulette wheel, the same craps dice, and blackjack &amp; poker at the same table with the same dealer. Sign in with Lunemo to take a seat — no password, no keys, just your Lunemo account.</p>
-            <div style={{ height: 14 }} />
-            <div className="row">
-              <button className="btn" onClick={() => cfg && startLunemoSignIn(cfg.issuer, cfg.clientId)}>Continue with Lunemo</button>
-              <span className="muted">OAuth 2.0 + PKCE · only an opaque account id + public profile ever reach this app</span>
-            </div>
-            {error && <div style={{ height: 10 }} />}{error && <div className="error">{error}</div>}
-          </div>
-          <div className="grid games">
-            {GAMES.map((g) => (
-              <div className="card" key={g.id}>
-                <div className="art">{g.art}</div>
-                <h3>{g.name}</h3>
-                <p>{g.blurb}</p>
-                <span className="pill">sign in to play</span>
+        <TopBar />
+        <main className="shell">
+          <section className="masthead">
+            <div>
+              <span className="eyebrow">Las Vegas · Private floor · MMXXVI</span>
+              <h1 className="display">
+                The whole floor,
+                <br />
+                <em>held for your party.</em>
+              </h1>
+              <p className="lede">
+                Eight rooms under one roof: a single roulette wheel, one pair of dice, and tables where your friends sit
+                beside you. Sign in with Lunemo and the doors open.
+              </p>
+              <div className="cta-row">
+                <button className="btn" onClick={signIn} disabled={!cfg?.enabled}>
+                  Continue with Lunemo
+                </button>
+                <span className="fine">OAuth 2.0 · PKCE · no password reaches this app</span>
               </div>
-            ))}
-          </div>
-        </div>
+              {error && <p className="error">{error}</p>}
+            </div>
+            <aside className="house-card">
+              <span className="eyebrow">The house</span>
+              <div className="house-list">
+                <div>
+                  <span className="eyebrow muted">Eight rooms</span>
+                  <p>From the slot gallery to the keno lounge, all on one floor.</p>
+                </div>
+                <div>
+                  <span className="eyebrow muted">Shared felt</span>
+                  <p>One wheel, one pair of dice, one dealer — your party plays the same round.</p>
+                </div>
+                <div>
+                  <span className="eyebrow muted">A private party</span>
+                  <p>Six letters, shared once. Your friends take the seats beside you.</p>
+                </div>
+              </div>
+            </aside>
+          </section>
+
+          <FloorSection selected={selected} onSelect={setSelected} signedIn={false} onEnter={() => openRoom(selected)} />
+
+          <section className="notes">
+            <div>
+              <span className="numeral">II</span>
+              <h3>Shared tables</h3>
+              <p>
+                Roulette and craps play one round for the whole room. Blackjack, poker and baccarat keep the dealer
+                common and your hand private. Slots line up machine next to machine.
+              </p>
+            </div>
+            <div>
+              <span className="numeral">III</span>
+              <h3>Parties</h3>
+              <p>
+                Open a table and share the six-letter code. Seats, bets, spins and cards refresh for everyone every
+                few seconds, so nobody misses the turn.
+              </p>
+            </div>
+            <div>
+              <span className="numeral">IV</span>
+              <h3>One account</h3>
+              <p>
+                Lunemo supplies an opaque account id and a public profile. No password, no email, nothing else crosses
+                the wire. Ten thousand chips are on the house.
+              </p>
+            </div>
+          </section>
+
+          <footer className="site-foot">
+            <span>Casino Sim · Las Vegas</span>
+            <span>Play money only · 10,000 chips on the house</span>
+          </footer>
+        </main>
       </>
     );
   }
 
+  const signOut = () =>
+    wrap(async () => {
+      await logout();
+      setToken(null);
+      window.location.reload();
+    });
+
   return (
     <>
-      <div className="topbar">
-        <div className="brand">
-          <div className="brand-mark">🎲</div>
-          <div><h1>Casino Sim</h1><p>{state?.party ? `party ${state.party.code}` : "solo — start or join a party"}</p></div>
-        </div>
-        <div className="row">
-          <span className="pill">🎭 {me.name} · <strong>{me.chips.toLocaleString()}</strong> chips</span>
-          <button className="btn ghost small" onClick={() => wrap(async () => { await logout(); setToken(null); window.location.reload(); })}>Sign out</button>
-        </div>
-      </div>
-      <div className="wrap">
-        {error && <div className="error" style={{ marginBottom: 12 }}>{error}</div>}
+      <TopBar me={me} party={state?.party} onSignOut={signOut} />
+      <main className="shell">
+        {error && <p className="error">{error}</p>}
 
-        <div className="card">
-          <div className="spread">
-            <div>
-              <h3 style={{ margin: "0 0 4px" }}>Multiplayer party</h3>
-              <p className="muted" style={{ margin: 0 }}>Create a table and your friends sit with you. Seats, bets and the wheel update for everyone.</p>
-            </div>
-            <div className="row">
-              {!state?.party ? (
-                <>
-                  <button className="btn small" disabled={busy} onClick={() => wrap(createParty)}>Create party</button>
-                  <input placeholder="CODE" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} style={{ width: 110, textTransform: "uppercase" }} />
-                  <button className="btn ghost small" disabled={busy || !joinCode} onClick={() => wrap(() => joinParty(joinCode))}>Join</button>
-                </>
-              ) : (
-                <>
-                  <span className="code">{state.party.code}</span>
-                  <button className="btn ghost small" disabled={busy} onClick={() => wrap(leaveParty)}>Leave</button>
-                </>
-              )}
-            </div>
-          </div>
-          {(state?.party?.members?.length ?? 0) > 0 && (
-            <div className="row" style={{ marginTop: 10 }}>
-              {state!.party!.members.map((m) => (
-                <span className="member" key={m.id}>{avatar(m)}{m.name} · {m.chips.toLocaleString()}</span>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div style={{ height: 14 }} />
-
-        {!activeTable ? (
+        {activeTable ? (
           <>
-            <div className="grid games">
-              {GAMES.map((g) => (
-                <div className="card" key={g.id} style={view.game === g.id ? { borderColor: "var(--gold)" } : {}}>
-                  <div className="art">{g.art}</div>
-                  <h3>{g.name}</h3>
-                  <p>{g.blurb}</p>
-                  <button className="btn small" onClick={() => setView({ game: g.id, tableId: null })}>View tables</button>
-                </div>
-              ))}
+            <div className="room-head">
+              <button
+                className="link"
+                onClick={() => {
+                  setTableId(null);
+                }}
+              >
+                ← Back to the room
+              </button>
+              <h2>{roomById(activeTable.game).name}</h2>
+              <p className="lede">
+                {roomById(activeTable.game).note} · round {activeTable.round} ·{" "}
+                {activeTable.seats.filter((s) => s.player).length}/{activeTable.seats.length} seated
+              </p>
             </div>
-
-            <div className="layout">
-              <div className="card">
-                <h3 style={{ marginTop: 0 }}>{GAMES.find((g) => g.id === view.game)?.name} — table layout first</h3>
-                <p className="muted">Pick a table below to preview its seats. Gold seats are your friends — click any open seat to sit with them.</p>
-                {tablesForGame.length === 0 && <p className="muted">No {view.game} tables yet. Open one for the party.</p>}
-                {tablesForGame.map((t) => (
-                  <div key={t.id} style={{ marginBottom: 16 }}>
-                    <TableLayout
-                      table={t}
-                      meId={me.id}
-                      onSit={(seat) => wrap(async () => { await sitAt(t.id, seat); setView({ game: view.game, tableId: t.id }); })}
-                    />
-                    <div className="row" style={{ marginTop: 8 }}>
-                      <button className="btn small" onClick={() => setView({ game: view.game, tableId: t.id })}>Play at this table</button>
-                      <span className="muted">{t.seats.filter((s) => s.player).length}/{t.seats.length} seated · round {t.round}</span>
-                    </div>
-                  </div>
-                ))}
-                <div style={{ height: 8 }} />
-                <button className="btn" disabled={busy} onClick={() => wrap(async () => { const r = await openTable(view.game); if (r?.tableId) setView({ game: view.game, tableId: r.tableId }); })}>
-                  Open a {view.game} table{state?.party ? " for the party" : ""}
+            <div className="game-stack">
+              <TableLayout
+                table={activeTable}
+                meId={me.id}
+                onSit={(seat) => wrap(() => sitAt(activeTable.id, seat))}
+              />
+              {activeTable.game === "slots" && <SlotsView table={activeTable} refresh={refresh} />}
+              {activeTable.game === "roulette" && <RouletteView table={activeTable} refresh={refresh} />}
+              {activeTable.game === "craps" && <CrapsView table={activeTable} refresh={refresh} />}
+              {activeTable.game === "blackjack" && <BlackjackView table={activeTable} meId={me.id} refresh={refresh} />}
+              {activeTable.game === "poker" && <PokerView table={activeTable} meId={me.id} refresh={refresh} />}
+              {activeTable.game === "baccarat" && <BaccaratView table={activeTable} refresh={refresh} />}
+              {activeTable.game === "videopoker" && <VideoPokerView table={activeTable} meId={me.id} refresh={refresh} />}
+              {activeTable.game === "keno" && <KenoView table={activeTable} refresh={refresh} />}
+            </div>
+          </>
+        ) : room ? (
+          <>
+            <div className="room-head">
+              <button
+                className="link"
+                onClick={() => {
+                  setRoom(null);
+                  setTableId(null);
+                }}
+              >
+                ← The floor
+              </button>
+              <h2>{roomById(room).name}</h2>
+              <p className="lede">{roomById(room).blurb}</p>
+              <div className="room-actions">
+                <span className="stakes">{roomById(room).stakes}</span>
+                <button className="btn" disabled={busy} onClick={() => wrap(() => openTable(room))}>
+                  Open a table
                 </button>
               </div>
-              <div className="card">
-                <h3 style={{ marginTop: 0 }}>Recent activity</h3>
-                <div className="log">
-                  {(state?.ledger || []).map((l) => (
-                    <div key={l.id}>{l.game} · {l.delta > 0 ? `+${l.delta}` : l.delta} · {l.note}</div>
-                  ))}
-                  {!(state?.ledger || []).length && <span>Nothing yet — the felt is fresh.</span>}
+            </div>
+
+            <div className="table-lines">
+              {roomTables.map((t) => (
+                <div className="table-line" key={t.id}>
+                  <div>
+                    <h4>
+                      Table {t.id.slice(0, 4).toUpperCase()} <span className="fine">· round {t.round}</span>
+                    </h4>
+                    <p className="muted">
+                      {t.seats.filter((s) => s.player).length} of {t.seats.length} seats taken
+                      {t.partyId === (state?.party?.id ?? "") ? " · your party" : ""}
+                    </p>
+                  </div>
+                  <div className="table-thumb">
+                    <TableLayout table={t} meId={me.id} onSit={(seat) => wrap(async () => {
+                      await sitAt(t.id, seat);
+                      setTableId(t.id);
+                    })} />
+                  </div>
+                  <button
+                    className="btn ghost small"
+                    onClick={() =>
+                      wrap(async () => {
+                        await sitAt(t.id, t.seats.find((s) => !s.player)?.seat ?? 0);
+                        setTableId(t.id);
+                      })
+                    }
+                  >
+                    Take a seat
+                  </button>
                 </div>
-                <div className="banner" style={{ marginTop: 12 }}>
-                  <strong>How shared tables work</strong>
-                  <p className="muted" style={{ margin: "6px 0 0" }}>Slots: each seated friend spins their own machine, shown side-by-side. Roulette &amp; craps: one wheel / one pair of dice for the table — every bet rides the same spin or roll. Blackjack, poker, baccarat: same table, same dealer, separate hands.</p>
-                </div>
-              </div>
+              ))}
+              {!roomTables.length && (
+                <p className="muted" style={{ padding: "24px 0" }}>
+                  No {roomById(room).name.toLowerCase()} table open yet. Set one for the party.
+                </p>
+              )}
             </div>
           </>
         ) : (
-          <>
-            <div className="row">
-              <button className="btn ghost small" onClick={() => setView({ game: activeTable.game, tableId: null })}>← All {activeTable.game} tables</button>
-              <span className="pill">{activeTable.game} · round {activeTable.round}</span>
-            </div>
-            <div style={{ height: 10 }} />
-            <TableLayout
-              table={activeTable}
-              meId={me.id}
-              onSit={(seat) => wrap(() => sitAt(activeTable.id, seat))}
+          <section className="hub">
+            <FloorSection
+              selected={selected}
+              onSelect={setSelected}
+              signedIn
+              onEnter={() => openRoom(selected)}
+              counts={counts}
             />
-            <div style={{ height: 12 }} />
-            {activeTable.game === "slots" && <SlotsView table={activeTable} refresh={refresh} />}
-            {activeTable.game === "roulette" && <RouletteView table={activeTable} refresh={refresh} />}
-            {activeTable.game === "craps" && <CrapsView table={activeTable} refresh={refresh} />}
-            {activeTable.game === "blackjack" && <BlackjackView table={activeTable} meId={me.id} refresh={refresh} />}
-            {activeTable.game === "poker" && <PokerView table={activeTable} meId={me.id} refresh={refresh} />}
-            {activeTable.game === "baccarat" && <BaccaratView table={activeTable} refresh={refresh} />}
-            {activeTable.game === "videopoker" && <VideoPokerView table={activeTable} meId={me.id} refresh={refresh} />}
-            {activeTable.game === "keno" && <KenoView table={activeTable} refresh={refresh} />}
-          </>
+            <aside className="rail">
+              <PartyPanel
+                party={state?.party ?? null}
+                busy={busy}
+                onCreate={() => wrap(createParty)}
+                onJoin={(code) => wrap(() => joinParty(code))}
+                onLeave={() => wrap(leaveParty)}
+              />
+              <ActivityPanel ledger={state?.ledger || []} />
+            </aside>
+          </section>
         )}
-      </div>
+      </main>
     </>
   );
 }
