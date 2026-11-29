@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   act,
   authenticateLunemo,
@@ -18,6 +18,7 @@ import {
 } from "./api";
 import { readLunemoCallback, startLunemoSignIn } from "./lunemo";
 import { FloorPlan, ROOMS, type Room, type RoomPresence } from "./floorplan";
+import { AnimatedNumber, Celebration, type Win } from "./flair";
 
 type Member = NonNullable<GameState["party"]>["members"][number];
 type Party = NonNullable<GameState["party"]>;
@@ -86,7 +87,10 @@ function TopBar({
               </span>
             )}
             <span className="tag">
-              <b>{me.chips.toLocaleString()}</b> chips
+              <b>
+                <AnimatedNumber value={me.chips} />
+              </b>{" "}
+              chips
             </span>
             <span className="who">{me.name}</span>
             {onSignOut && (
@@ -123,6 +127,7 @@ function FloorSection({
   presence?: Record<string, RoomPresence>;
 }) {
   const room = roomById(selected);
+  const here = presence?.[room.id];
   return (
     <section>
       <div className="section-head">
@@ -148,6 +153,22 @@ function FloorSection({
           </span>
           <h3>{room.name}</h3>
           <p className="muted">{room.blurb}</p>
+          {here && here.members.length > 0 && (
+            <p className="party-here">
+              <span className="party-here-dot" />
+              <span>
+                Your party{here.members.length > 1 ? " are" : " is"}{" "}
+                {here.table ? (
+                  <>
+                    at table <b>{here.table}</b>
+                  </>
+                ) : (
+                  "in this room"
+                )}{" "}
+                · {here.members.map((m) => (m.mine ? "you" : m.name.split(" ")[0])).join(", ")}
+              </span>
+            </p>
+          )}
         </div>
         <div className="readout-actions">
           <span className="stakes">{room.stakes}</span>
@@ -165,49 +186,161 @@ function FloorSection({
 function TableLayout({ table, meId, onSit }: { table: SharedTable; meId: string; onSit: (seat: number) => void }) {
   const seats = table.seats;
   const cx = 200;
-  const cy = 110;
-  const rx = table.game === "slots" || table.game === "videopoker" ? 150 : 130;
-  const ry = 62;
+  const cy = 122;
+  const long = table.game === "slots" || table.game === "videopoker";
+  const rx = long ? 152 : 132;
+  const ry = long ? 56 : 64;
+  const phase = table.state?.phase;
+  const hideHole = table.game === "blackjack" && phase === "player";
+  const dice = table.state?.dice || [1, 6];
   const centre =
     table.game === "roulette"
       ? `№ ${table.state?.number ?? "—"}`
       : table.game === "craps"
       ? table.state?.point
         ? `Point ${table.state.point}`
-        : "Come out"
+        : `Come out · ${dice[0]} + ${dice[1]}`
+      : table.game === "blackjack"
+      ? hideHole
+        ? "Dealer holds"
+        : "Dealer shows"
+      : phase === "done"
+      ? "Round settled"
       : "Place your bets";
+  const dealer: string[] = table.state?.dealer?.length ? table.state.dealer : ["🂠", "🂠"];
   return (
-    <svg viewBox="-28 -34 456 288" className="table-svg" role="img" aria-label={`${table.game} table layout`}>
-      <text x={cx} y={-12} textAnchor="middle" className="felt-label">
+    <svg viewBox="-40 -50 480 330" className="table-svg" role="img" aria-label={`${table.game} table layout`}>
+      <defs>
+        <linearGradient id="tblRail" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#a67c3f" />
+          <stop offset="42%" stopColor="#5f431f" />
+          <stop offset="100%" stopColor="#291b0d" />
+        </linearGradient>
+        <radialGradient id="tblFelt" cx="50%" cy="34%" r="72%">
+          <stop offset="0%" stopColor="#1d7d5b" />
+          <stop offset="58%" stopColor="#0f5138" />
+          <stop offset="100%" stopColor="#083324" />
+        </radialGradient>
+        <filter id="tblShadow" x="-25%" y="-25%" width="150%" height="160%">
+          <feDropShadow dx="0" dy="7" stdDeviation="8" floodColor="#000000" floodOpacity="0.55" />
+        </filter>
+      </defs>
+
+      <text x={cx} y={-22} textAnchor="middle" className="tbl-label">
         {table.game} · round {table.round}
       </text>
-      <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill="none" stroke="rgba(226,200,148,0.6)" strokeWidth={1.4} />
-      <ellipse cx={cx} cy={cy} rx={rx - 18} ry={ry - 18} fill="none" stroke="rgba(243,238,228,0.16)" strokeWidth={1} />
-      <text x={cx} y={cy + 4} textAnchor="middle" className="felt-label">
+
+      <g filter="url(#tblShadow)">
+        <ellipse cx={cx} cy={cy} rx={rx + 18} ry={ry + 15} fill="url(#tblRail)" />
+        <ellipse cx={cx} cy={cy} rx={rx + 9} ry={ry + 7} fill="#33240f" />
+        <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill="url(#tblFelt)" stroke="rgba(226,200,148,0.5)" strokeWidth="1.2" />
+        <ellipse cx={cx} cy={cy} rx={rx - 20} ry={ry - 17} fill="none" stroke="rgba(243,238,228,0.14)" strokeDasharray="1 7" />
+      </g>
+
+      <g>
+        <rect x={cx - 52} y={cy - ry + 12} width={104} height={16} rx={2} fill="rgba(5,18,13,0.6)" stroke="rgba(226,200,148,0.3)" />
+        {Array.from({ length: 9 }, (_, i) => (
+          <circle
+            key={i}
+            cx={cx - 40 + i * 10}
+            cy={cy - ry + 20}
+            r={3.4}
+            fill={i % 3 === 0 ? "#e2c894" : i % 3 === 1 ? "#cdd6cd" : "#8d3b3b"}
+            stroke="rgba(0,0,0,0.4)"
+          />
+        ))}
+      </g>
+
+      {table.game === "roulette" ? (
+        <g>
+          <circle cx={cx} cy={cy} r={34} fill="#0b1f18" stroke="rgba(226,200,148,0.55)" strokeWidth="1.5" />
+          {Array.from({ length: 18 }, (_, i) => {
+            const a = (i / 18) * Math.PI * 2;
+            return (
+              <line
+                key={i}
+                x1={cx + Math.cos(a) * 14}
+                y1={cy + Math.sin(a) * 14}
+                x2={cx + Math.cos(a) * 32}
+                y2={cy + Math.sin(a) * 32}
+                stroke="rgba(243,238,228,0.22)"
+                strokeWidth="1"
+              />
+            );
+          })}
+          <circle cx={cx} cy={cy} r={13} fill="#08120e" stroke="rgba(226,200,148,0.4)" />
+          <text x={cx} y={cy + 5} textAnchor="middle" className="tbl-centre">
+            {table.state?.number ?? "—"}
+          </text>
+        </g>
+      ) : table.game === "craps" ? (
+        <g>
+          {[0, 1].map((i) => (
+            <g key={i}>
+              <rect x={cx - 38 + i * 28} y={cy - 16} width={28} height={28} rx={4} fill="#f3eee4" stroke="rgba(0,0,0,0.25)" />
+              <text x={cx - 24 + i * 28} y={cy + 4} textAnchor="middle" fontSize={15} fontWeight={600} fill="#14110a">
+                {dice[i] ?? 1}
+              </text>
+            </g>
+          ))}
+        </g>
+      ) : table.game === "blackjack" ? (
+        <g>
+          {dealer.map((c, i) => {
+            const hidden = hideHole && i === 1;
+            return (
+              <g key={i} transform={`translate(${cx - 28 + i * 30}, ${cy - 22}) rotate(${i === 0 ? -6 : 6} 12 17)`}>
+                <rect width={24} height={36} rx={2} fill={hidden ? "#0b1f18" : "#f3eee4"} stroke={hidden ? "rgba(226,200,148,0.45)" : "rgba(0,0,0,0.24)"} />
+                <text x={12} y={22} textAnchor="middle" fontSize={9} fill={hidden ? "#e2c894" : "#14110a"}>
+                  {hidden ? "✦" : c}
+                </text>
+              </g>
+            );
+          })}
+        </g>
+      ) : (
+        <g>
+          {[0, 1].map((i) => (
+            <g key={i} transform={`rotate(${i === 0 ? -8 : 8} ${cx} ${cy})`}>
+              <rect x={cx - 30 + i * 22} y={cy - 20} width={22} height={32} rx={2} fill="#f3eee4" stroke="rgba(0,0,0,0.22)" />
+              <rect x={cx - 26 + i * 22} y={cy - 16} width={14} height={24} rx={1} fill="none" stroke="rgba(20,17,10,0.25)" />
+            </g>
+          ))}
+        </g>
+      )}
+
+      <text x={cx} y={cy + ry - 18} textAnchor="middle" className="tbl-centre" style={{ fontSize: 11, fill: "rgba(226,200,148,0.72)" }}>
         {centre}
       </text>
+
       {seats.map((s) => {
         const i = s.seat;
         const a = (i / seats.length) * Math.PI * 2 - Math.PI / 2;
-        const x = cx + Math.cos(a) * (rx + 28);
-        const y = cy + Math.sin(a) * (ry + 42);
+        const x = cx + Math.cos(a) * (rx + 34);
+        const y = cy + Math.sin(a) * (ry + 46);
         const isMe = s.player?.id === meId;
         const isFriend = !!s.player && !isMe;
         return (
           <g key={i} className="seat" onClick={() => onSit(i)}>
+            <path
+              d={`M ${x - 24} ${y + 20} A 24 14 0 0 0 ${x + 24} ${y + 20}`}
+              fill="none"
+              stroke={isFriend || isMe ? "rgba(226,200,148,0.6)" : "rgba(243,238,228,0.18)"}
+              strokeWidth={1.4}
+            />
             <circle
               cx={x}
               cy={y}
-              r={17}
-              fill={s.player ? "#b9924a" : "rgba(8,9,10,0.55)"}
-              stroke={isFriend || isMe ? "#f3eee4" : "rgba(243,238,228,0.32)"}
-              strokeWidth={isFriend || isMe ? 2 : 1}
+              r={19}
+              fill={s.player ? "#b9924a" : "rgba(5,12,9,0.8)"}
+              stroke={isFriend || isMe ? "#f3eee4" : "rgba(226,200,148,0.35)"}
+              strokeWidth={isFriend || isMe ? 2.2 : 1.2}
               className={isFriend ? "friend-dot" : undefined}
             />
-            <text x={x} y={y + 4} textAnchor="middle" fontSize={11} fontWeight={600} fill={s.player ? "#14110a" : "#f3eee4"}>
+            <text x={x} y={y + 5} textAnchor="middle" fontSize={12} fontWeight={600} fill={s.player ? "#14110a" : "#f3eee4"}>
               {s.player ? (s.player.name || "?").slice(0, 1).toUpperCase() : i + 1}
             </text>
-            <text x={x} y={y + 31} textAnchor="middle" fontSize={9} letterSpacing={1} fill={isFriend ? "#e2c894" : "rgba(243,238,228,0.62)"}>
+            <text x={x} y={y + 36} textAnchor="middle" className="tbl-seat-name" fill={isFriend ? "#e2c894" : undefined}>
               {s.player ? (isMe ? "you" : s.player.name.split(" ")[0]) : `seat ${i + 1}`}
             </text>
           </g>
@@ -451,6 +584,9 @@ function BlackjackView({ table, meId, refresh }: { table: SharedTable; meId: str
   const [amount, setAmount] = useState(50);
   const hands = table.state?.hands || {};
   const mine = hands[meId];
+  const phase = table.state?.phase;
+  const hideHole = phase === "player";
+  const waiting = !!mine && !mine.live && phase === "player";
   const call = async (type: string, extra: any = {}) => {
     try {
       await act(type, { tableId: table.id, ...extra });
@@ -466,11 +602,13 @@ function BlackjackView({ table, meId, refresh }: { table: SharedTable; meId: str
         <p className="hint">One shoe, every seat.</p>
         <div className="cards">
           {(table.state?.dealer || ["🂠", "🂠"]).map((c: string, i: number) => (
-            <Card key={i} c={mine?.live ? (i === 1 ? "🂠" : c) : c} />
+            <Card key={i} c={hideHole && i === 1 ? "🂠" : c} />
           ))}
         </div>
         <div style={{ height: 18 }} />
-        {!mine?.live ? (
+        {waiting ? (
+          <p className="muted">The shoe is open until every hand at this table is finished.</p>
+        ) : !mine?.live ? (
           <>
             <BetChips value={amount} onPick={setAmount} />
             <div style={{ height: 16 }} />
@@ -490,6 +628,11 @@ function BlackjackView({ table, meId, refresh }: { table: SharedTable; meId: str
               Double
             </button>
           </div>
+        )}
+        {mine && !mine.live && mine.outcome && (
+          <p className="fine" style={{ marginTop: 14, color: mine.prize > 0 ? "var(--brass-light)" : "#c98a8a" }}>
+            {mine.outcome} · {mine.prize > 0 ? `paid ${mine.prize}` : `lost ${mine.bet}`}
+          </p>
         )}
       </section>
       <section className="panel">
@@ -887,6 +1030,19 @@ export default function App() {
     return out;
   }, [tables, me?.id]);
 
+  const prevChips = useRef<number | null>(null);
+  const [win, setWin] = useState<Win | null>(null);
+  useEffect(() => {
+    const chips = state?.me?.chips;
+    if (typeof chips !== "number") return;
+    const before = prevChips.current;
+    prevChips.current = chips;
+    if (before === null || chips <= before) return;
+    setWin({ id: Date.now(), amount: chips - before, game: state?.ledger?.[0]?.game || "the house" });
+    const timer = setTimeout(() => setWin(null), 3200);
+    return () => clearTimeout(timer);
+  }, [state?.me?.chips, state?.ledger]);
+
   const wrap = async (fn: () => Promise<any>) => {
     setBusy(true);
     setError(null);
@@ -1013,6 +1169,7 @@ export default function App() {
   return (
     <>
       <TopBar me={me} party={state?.party} onSignOut={signOut} />
+      <Celebration win={win} />
       <main className="shell">
         {error && <p className="error">{error}</p>}
 
