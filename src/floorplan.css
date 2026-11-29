@@ -1,4 +1,5 @@
 /* ——— one continuous floor ——— */
+.fp-room { animation: none !important; opacity: 1 !important; }
 .fp-wall { fill: none; stroke: rgba(185, 146, 74, 0.34); stroke-width: 1.4; }
 .fp-inlay { fill: none; stroke: rgba(185, 146, 74, 0.14); }
 .fp-divide { stroke: rgba(185, 146, 74, 0.22); stroke-width: 1; }
