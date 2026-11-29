@@ -46,12 +46,47 @@ export async function pokerShowdown(db: Db, me: any, t: any): Promise<{ result?:
   return { result: { winners: state.lastWinner, pot } };
 }
 
-// ---------- BACCARAT ----------
+// ---------- BACCARAT (one shared coup: every current bet rides the same hand) ----------
+type BaccaratSide = "player" | "banker" | "tie";
+
 export async function baccaratDeal(db: Db, me: any, t: any, body: any): Promise<{ result?: any }> {
   const state = t.state as any;
-  const bet = requireBet(body.amount);
-  const side = ["player", "banker", "tie"].includes(String(body.side)) ? String(body.side) : "player";
-  if (!(await takeChips(db, me.id, bet, "baccarat", `baccarat ${side}`))) throw new Error("Not enough chips.");
+  const wantsCoup = body.resolve === true || body.coup === true || body.stage === "coup";
+
+  if (!wantsCoup) {
+    const bet = requireBet(body.amount);
+    const side = (["player", "banker", "tie"].includes(String(body.side)) ? String(body.side) : "player") as BaccaratSide;
+    if (!(await takeChips(db, me.id, bet, "baccarat", `baccarat ${side}`))) throw new Error("Not enough chips.");
+
+    if (state.coupRound !== t.round || typeof state.coupBets !== "object" || state.coupBets === null) {
+      state.coupBets = {};
+      state.coupRound = t.round;
+      state.player = [];
+      state.banker = [];
+      state.winner = null;
+      state.settlements = [];
+    }
+    const previous = state.coupBets[me.id];
+    if (previous && previous.side !== side) {
+      await giveChips(db, me.id, bet, "baccarat", "baccarat bet refunded before the coup");
+      throw new Error("One side per coup. Deal the shared hand before switching sides.");
+    }
+    state.coupBets[me.id] = { side, bet: (previous?.bet ?? 0) + bet, name: me.display };
+    await db.query(`INSERT INTO public.casino_sim_bets (table_id, player_id, round, kind, amount, payload) VALUES ($1,$2,$3,$4,$5,$6)`, [
+      t.id, me.id, t.round, `baccarat-${side}`, bet, JSON.stringify({ pending: true })
+    ]);
+    const count = Object.keys(state.coupBets).length;
+    await saveTable(db, { ...t, state });
+    return { result: { pending: true, side, bets: count } };
+  }
+
+  const { rows: bets } = await db.query(
+    `SELECT * FROM public.casino_sim_bets WHERE table_id=$1 AND round=$2 AND kind LIKE 'baccarat-%' ORDER BY created_at`,
+    [t.id, t.round]
+  );
+  const live = bets.filter((b: any) => ["baccarat-player", "baccarat-banker", "baccarat-tie"].includes(b.kind));
+  if (!live.length) throw new Error("Take a side first — the coup needs at least one bet.");
+
   const d = deck();
   const draw = () => d.pop()!;
   const pv = (cs: string[]) => cs.reduce((s, c) => s + Math.min(cardValue(c), 10), 0) % 10;
@@ -61,18 +96,25 @@ export async function baccaratDeal(db: Db, me: any, t: any, body: any): Promise<
   if (pv(banker) <= 5) banker.push(draw());
   const p = pv(player);
   const b = pv(banker);
-  const winner = p > b ? "player" : b > p ? "banker" : "tie";
-  let prize = 0;
-  if (side === winner) prize = side === "tie" ? bet * 9 : side === "banker" ? Math.floor(bet * 1.95) : bet * 2;
-  if (prize > 0) await giveChips(db, me.id, prize, "baccarat", `baccarat ${winner} +${prize}`);
+  const winner = (p > b ? "player" : b > p ? "banker" : "tie") as BaccaratSide;
+  const settlements = [];
+  for (const row of live) {
+    const side = row.kind.replace("baccarat-", "") as BaccaratSide;
+    let prize = 0;
+    if (side === winner) prize = side === "tie" ? row.amount * 9 : side === "banker" ? Math.floor(row.amount * 1.95) : row.amount * 2;
+    if (prize > 0) await giveChips(db, row.player_id, prize, "baccarat", `baccarat ${winner} +${prize}`);
+    settlements.push({ playerId: row.player_id, side, bet: row.amount, prize });
+  }
+
   state.player = player;
   state.banker = banker;
   state.winner = winner;
-  await db.query(`INSERT INTO public.casino_sim_bets (table_id, player_id, round, kind, amount, payload) VALUES ($1,$2,$3,$4,$5,$6)`, [
-    t.id, me.id, t.round, `baccarat-${side}`, bet, JSON.stringify({ player, banker, winner, prize })
-  ]);
-  await saveTable(db, { ...t, state });
-  return { result: { player, banker, winner, prize } };
+  state.settlements = settlements;
+  state.coupBets = {};
+  state.coupRound = t.round + 1;
+  const round = t.round + 1;
+  await saveTable(db, { ...t, state, round });
+  return { result: { player, banker, winner, settlements } };
 }
 
 // ---------- VIDEO POKER (Jacks or better, solo hand, visible to party) ----------
