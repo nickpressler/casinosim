@@ -1041,7 +1041,19 @@ export default function App() {
               <p className="lede">{roomById(room).blurb}</p>
               <div className="room-actions">
                 <span className="stakes">{roomById(room).stakes}</span>
-                <button className="btn" disabled={busy} onClick={() => wrap(() => openTable(room))}>
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={() =>
+                    wrap(async () => {
+                      const r = await openTable(room);
+                      if (r?.tableId) {
+                        await sitAt(r.tableId, 0);
+                        setTableId(r.tableId);
+                      }
+                    })
+                  }
+                >
                   Open a table
                 </button>
               </div>
