@@ -285,7 +285,7 @@ export function FloorPlan({
   tables?: Record<string, number>;
 }) {
   return (
-    <svg className="floorplan" viewBox="0 0 1200 760" role="group" aria-label="Casino floor plan">
+    <svg className="floorplan" viewBox="0 0 1200 780" role="group" aria-label="Casino floor plan">
       <defs>
         <radialGradient id="fpFelt" cx="50%" cy="45%" r="70%">
           <stop offset="0%" stopColor="#11503c" />
@@ -298,7 +298,7 @@ export function FloorPlan({
         </linearGradient>
       </defs>
 
-      <rect x="0" y="0" width="1200" height="760" fill="url(#fpCarpet)" />
+      <rect x="0" y="0" width="1200" height="780" fill="url(#fpCarpet)" />
       <rect x="22" y="24" width="1156" height="712" className="fp-wall" />
 
       {[410, 742].map((x) => (
@@ -353,13 +353,7 @@ export function FloorPlan({
         );
       })}
 
-      <g className="fp-medallion" aria-hidden="true">
-        <circle cx="600" cy="267" r="11" />
-        <text x="600" y="271" textAnchor="middle">
-          CS
-        </text>
-      </g>
-      <text x="600" y="742" textAnchor="middle" className="fp-caption">
+      <text x="600" y="760" textAnchor="middle" className="fp-caption">
         PLAN OF THE FLOOR · 1:200 · SELECT A ROOM
       </text>
     </svg>
