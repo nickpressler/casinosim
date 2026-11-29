@@ -105,7 +105,7 @@ export async function sit(db: Db, tableId: string, playerId: string, seat: numbe
   await db.query(`UPDATE public.casino_sim_tables SET updated_at=now() WHERE id=$1`, [tableId]);
 }
 
-export async function loadTable(db: Db, t: any) {
+export async function loadTable(db: Db, tableId: string) {
   const { rows } = await db.query(`SELECT * FROM public.casino_sim_tables WHERE id=$1`, [tableId]);
   if (!rows[0]) throw new Error("That table is gone.");
   return rows[0];
