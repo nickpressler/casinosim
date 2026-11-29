@@ -83,11 +83,11 @@
 .g-craps-field-text { font-size: 9px; letter-spacing: 0.14em; fill: rgba(226, 200, 148, 0.82); }
 .g-craps-prop { fill: rgba(5, 18, 13, 0.35); stroke: rgba(226, 200, 148, 0.28); }
 .g-craps-prop-text { font-size: 10px; letter-spacing: 0.16em; fill: rgba(226, 200, 148, 0.8); }
-.g-chip-rail { fill: rgba(5, 18, 13, 0.6); stroke: rgba(226, 200, 148, 0.35); }
+.g-chip-rail { fill: rgba(5, 18, 13, 0.6); stroke: rgba(226, 200, 148, 0.35); width: 150px; }
 .g-rail-num { font-size: 8px; font-weight: 600; fill: #f3eee4; }
-.g-rail-label { font-size: 8px; letter-spacing: 0.2em; fill: rgba(226, 200, 148, 0.7); }
+.g-rail-label { display: none; }
 .g-chip-tray { fill: #0b1f18; stroke: rgba(226, 200, 148, 0.45); }
-.g-tray-text { font-size: 8px; letter-spacing: 0.16em; fill: rgba(226, 200, 148, 0.7); }
+.g-tray-text { display: none; }
 .g-cash-drawer { fill: #171009; stroke: rgba(226, 200, 148, 0.35); }
 .g-cash-slot { fill: #000; opacity: 0.6; }
 .g-insurance-line { fill: none; stroke: rgba(226, 200, 148, 0.4); stroke-width: 1; stroke-dasharray: 3 3; }
