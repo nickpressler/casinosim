@@ -75,3 +75,39 @@
 
 .g-layout .g-cell rect { transition: filter 0.14s ease; }
 .g-layout .g-cell:hover rect { filter: brightness(1.35); }
+
+/* standard craps felt print, rail and blackjack furniture */
+.g-craps-bar { fill: rgba(5, 18, 13, 0.55); stroke: rgba(226, 200, 148, 0.4); }
+.g-craps-print-text { font-size: 9px; letter-spacing: 0.18em; fill: rgba(226, 200, 148, 0.72); }
+.g-craps-field { fill: rgba(185, 146, 74, 0.14); stroke: rgba(226, 200, 148, 0.45); }
+.g-craps-field-text { font-size: 9px; letter-spacing: 0.14em; fill: rgba(226, 200, 148, 0.82); }
+.g-craps-prop { fill: rgba(5, 18, 13, 0.35); stroke: rgba(226, 200, 148, 0.28); }
+.g-craps-prop-text { font-size: 10px; letter-spacing: 0.16em; fill: rgba(226, 200, 148, 0.8); }
+.g-chip-rail { fill: rgba(5, 18, 13, 0.6); stroke: rgba(226, 200, 148, 0.35); }
+.g-rail-num { font-size: 8px; font-weight: 600; fill: #f3eee4; }
+.g-rail-label { font-size: 8px; letter-spacing: 0.2em; fill: rgba(226, 200, 148, 0.7); }
+.g-chip-tray { fill: #0b1f18; stroke: rgba(226, 200, 148, 0.45); }
+.g-tray-text { font-size: 8px; letter-spacing: 0.16em; fill: rgba(226, 200, 148, 0.7); }
+.g-cash-drawer { fill: #171009; stroke: rgba(226, 200, 148, 0.35); }
+.g-cash-slot { fill: #000; opacity: 0.6; }
+.g-insurance-line { fill: none; stroke: rgba(226, 200, 148, 0.4); stroke-width: 1; stroke-dasharray: 3 3; }
+.g-insurance-text { font-size: 7px; letter-spacing: 0.1em; fill: rgba(226, 200, 148, 0.75); }
+
+/* baccarat and roulette seats */
+.g-bac-seat { fill: rgba(5, 18, 13, 0.85); stroke: rgba(226, 200, 148, 0.42); stroke-width: 1.2; }
+.g-bac-seat.mine { stroke: #f3eee4; stroke-width: 2; }
+.g-bac-seat-initial { font-size: 11px; font-weight: 600; fill: #e2c894; }
+.g-bac-seat-name { font-size: 8px; letter-spacing: 0.14em; fill: rgba(226, 200, 148, 0.8); }
+.g-bac-seat-side { font-size: 9px; font-weight: 600; fill: rgba(226, 200, 148, 0.7); }
+.g-wheel-seat { fill: #0b1f18; stroke: rgba(226, 200, 148, 0.45); stroke-width: 1.2; }
+.g-wheel-seat.mine { stroke: #f3eee4; stroke-width: 2; }
+.g-wheel-seat-initial { font-size: 9px; font-weight: 600; fill: #e2c894; }
+.g-wheel-seat-name { font-size: 7.5px; letter-spacing: 0.12em; fill: rgba(226, 200, 148, 0.75); }
+
+/* party lists */
+.g-party-list { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.g-party-row { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; padding-bottom: 3px; border-bottom: 1px solid rgba(226, 200, 148, 0.12); }
+.g-party-name { color: var(--faint); }
+.g-party-tag { color: #d8b06a; letter-spacing: 0.08em; }
+.g-party-tag.good { color: #7fd6a8; }
+.g-party-empty { font-size: 11px; color: var(--faint); }

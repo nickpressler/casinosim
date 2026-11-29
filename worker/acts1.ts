@@ -29,6 +29,9 @@ export async function rouletteBet(db: Db, me: any, t: any, body: any): Promise<{
   await db.query(`INSERT INTO public.casino_sim_bets (table_id, player_id, round, kind, amount, payload) VALUES ($1,$2,$3,$4,$5,$6)`, [
     t.id, me.id, t.round, kind, bet, JSON.stringify({ number: Number(body.number ?? -1) })
   ]);
+  // A chip on the felt starts a fresh round: the previous spin's settled
+  // snapshot no longer applies, so nobody can win against a finished wheel.
+  state.lastBets = null;
   state.phase = "betting";
   await saveTable(db, { ...t, state });
   return {};
@@ -50,6 +53,14 @@ export async function rouletteSpin(db: Db, me: any, t: any): Promise<{ result?: 
   state.number = n;
   state.color = color;
   state.history = [n, ...(state.history || [])].slice(0, 10);
+  // Freeze exactly the bets that rode this spin. The client renders and pays
+  // out from this snapshot, never from bets placed after the ball dropped.
+  state.lastBets = bets.map((b: any) => ({
+    playerId: b.player_id,
+    kind: b.kind,
+    amount: b.amount,
+    payload: b.payload
+  }));
   state.phase = "betting";
   const round = t.round + 1;
   await saveTable(db, { ...t, state, round });
