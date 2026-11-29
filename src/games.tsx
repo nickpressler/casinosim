@@ -296,13 +296,13 @@ function SlotsStage({ table, meId, refresh }: StageProps) {
           </ul>
           <p className="g-eyebrow">Party machines</p>
           <div className="g-machines">
-            {table.seats.filter((s) => s.player).map((s) => {
-              const last = spins[s.player!.id];
+            {table.seats.map((s) => {
+              const last = s.player ? spins[s.player.id] : null;
               return (
                 <Cabinet
                   key={s.seat}
                   symbols={last?.spin || ["—", "—", "—"]}
-                  name={s.player!.id === meId ? "You" : s.player!.name.split(" ")[0]}
+                  name={s.player ? (s.player.id === meId ? "You" : s.player.name.split(" ")[0]) : `Open seat ${s.seat + 1}`}
                   bet={last?.bet}
                   win={last?.win}
                 />
@@ -462,7 +462,11 @@ function RouletteStage({ table, meId, refresh }: StageProps) {
   const cw = 41;
   const ch = 44;
 
-  const betsOnFelt = frozen ?? table.bets;
+  const settled = (table.state?.lastBets ?? null) as SharedTable["bets"] | null;
+  const showResult = !spinning && !!shown && !!settled;
+  // Only a frozen snapshot that belongs to the current result may be shown.
+  const frozenOk = frozen && (spinning || !!settled) ? frozen : null;
+  const betsOnFelt = frozenOk ?? (showResult ? settled! : table.bets);
   const bets = useMemo(() => {
     const m = new Map<string, { total: number; mine: boolean }>();
     for (const b of betsOnFelt) {
@@ -521,7 +525,7 @@ function RouletteStage({ table, meId, refresh }: StageProps) {
   const cells = (r: number, c: number) => c * 3 + (3 - r);
 
   const winRects: { x: number; y: number; w: number; h: number }[] = [];
-  if (shown && !spinning) {
+  if (showResult && shown) {
     const n = shown.n;
     if (n === 0) {
       winRects.push({ x: gx, y: gy, w: cw, h: ch * 3 });
@@ -536,11 +540,11 @@ function RouletteStage({ table, meId, refresh }: StageProps) {
     }
   }
 
-  const myBets = (frozen || table.bets).filter((b) => b.playerId === meId);
+  const myBets = betsOnFelt.filter((b) => b.playerId === meId);
   const myStake = myBets.reduce((s, b) => s + b.amount, 0);
-  const myReturn = shown ? myBets.reduce((s, b) => s + betReturn(b.kind, b.amount, b.payload, shown.n), 0) : 0;
+  const myReturn = showResult && shown ? myBets.reduce((s, b) => s + betReturn(b.kind, b.amount, b.payload, shown.n), 0) : 0;
   const myNet = myReturn - myStake;
-  const resultNote = shown
+  const resultNote = showResult && shown
     ? `${shown.n} ${shown.color.toUpperCase()}${myStake ? ` · ${myNet >= 0 ? "+" : ""}${fmt(myNet)} chips` : ""}`
     : null;
   const historyShown = spinning ? (table.state?.history || []).slice(1) : table.state?.history || [];
@@ -642,9 +646,24 @@ function RouletteStage({ table, meId, refresh }: StageProps) {
           );
         })}
 
+        {/* the party at the wheel */}
+        <g transform="translate(52 540)">
+          {table.seats.filter((s) => s.player).map((s, i) => (
+            <g key={s.seat} transform={`translate(${i * 64} 0)`}>
+              <circle r={12} className={`g-wheel-seat ${s.player!.id === meId ? "mine" : ""}`} />
+              <text textAnchor="middle" y={4} className="g-wheel-seat-initial">
+                {s.player!.id === meId ? "Y" : s.player!.name.slice(0, 1).toUpperCase()}
+              </text>
+              <text textAnchor="middle" y={25} className="g-wheel-seat-name">
+                {s.player!.id === meId ? "YOU" : s.player!.name.split(" ")[0]}
+              </text>
+            </g>
+          ))}
+        </g>
+
         <g transform={`translate(778 536)`}>
           <rect x={-118} y={-28} width={236} height={56} rx={7} className="g-result-plaque" />
-          {shown && !spinning ? (
+          {showResult && shown ? (
             <>
               <text x={-78} y={12} textAnchor="middle" className={`g-result-num ${shown.color}`}>
                 {shown.n}
@@ -653,7 +672,7 @@ function RouletteStage({ table, meId, refresh }: StageProps) {
                 {shown.color.toUpperCase()}
               </text>
               <text x={-22} y={18} className="g-result-sub">
-                {myStake ? `${myNet >= 0 ? "+" : ""}${fmt(myNet)} CHIPS` : "GOOD LUCK"}
+                {myStake ? `${myNet >= 0 ? "+" : ""}${fmt(myNet)} CHIPS` : "NO BETS ON THAT SPIN"}
               </text>
             </>
           ) : (
@@ -745,6 +764,38 @@ function CrapsStage({ table, meId, refresh }: StageProps) {
           {point ? `POINT IS ${point} · ROLL IT AGAIN` : "COME OUT ROLL · 7 OR 11 WINS"}
         </text>
 
+        {/* the rest of a standard craps layout, painted on the felt */}
+        <g className="g-craps-print">
+          <rect x={150} y={182} width={700} height={22} rx={3} className="g-craps-bar" />
+          <text x={500} y={198} textAnchor="middle" className="g-craps-print-text">
+            DON&apos;T PASS BAR · CRAPS 2, 3, 12
+          </text>
+          <rect x={150} y={300} width={700} height={34} rx={4} className="g-craps-field" />
+          <text x={500} y={322} textAnchor="middle" className="g-craps-field-text">
+            FIELD · 2 OR 12 PAYS 2:1 · 3, 4, 9, 10, 11 PAY 1:1
+          </text>
+          {["COME", "ODDS", "BIG 6", "BIG 8"].map((label, i) => (
+            <g key={label}>
+              <rect x={168 + i * 172} y={430} width={150} height={30} rx={4} className="g-craps-prop" />
+              <text x={168 + i * 172 + 75} y={450} textAnchor="middle" className="g-craps-prop-text">
+                {label}
+              </text>
+            </g>
+          ))}
+        </g>
+
+        {/* chip rail: the house stacks, always on the table */}
+        <g transform="translate(150 120)">
+          <rect x={-6} y={-14} width={700} height={30} rx={6} className="g-chip-rail" />
+          {[5, 25, 100, 500].map((v, i) => (
+            <g key={v} transform={`translate(${18 + i * 34} 0)`}>
+              <circle r={10} className={`g-fchip ${chipClass(v)}`} />
+              <text y={3.4} textAnchor="middle" className="g-rail-num">{v}</text>
+            </g>
+          ))}
+          <text x={684} y={4} textAnchor="end" className="g-rail-label">CHIP RAIL</text>
+        </g>
+
         <g>
           <Die value={faces[0]} x={400} y={214} size={76} rot={-8} rolling={rolling} />
           <Die value={faces[1]} x={520} y={204} size={76} rot={11} rolling={rolling} />
@@ -767,9 +818,12 @@ function CrapsStage({ table, meId, refresh }: StageProps) {
             </g>
           ))}
           {!bets.length && (
-            <text x={500} y={386} textAnchor="middle" className="g-empty-line">
-              The line is empty · {amount} on the pass line
-            </text>
+            <>
+              <text x={500} y={386} textAnchor="middle" className="g-empty-line">
+                The line is empty · {amount} on the pass line
+              </text>
+              <ChipMark x={500} y={352} amount={amount} mine small />
+            </>
           )}
         </g>
 
@@ -807,76 +861,108 @@ function BlackjackStage({ table, meId, refresh }: StageProps) {
   const waiting = !!mine && !mine.live && phase === "player";
   const mySeat = table.seats.find((s) => s.player?.id === meId)?.seat ?? -1;
   const cx = 500;
-  const cy = 265;
+  const dealerY = 92;
+  const seatCount = Math.max(1, table.seats.length);
 
   const seatPos = (i: number) => {
-    const n = Math.max(1, table.seats.length);
-    const a = (150 - (n === 1 ? 60 : (i / (n - 1)) * 120)) * (Math.PI / 180);
-    return { x: cx + Math.cos(a) * 412, y: cy + Math.sin(a) * 200 };
+    const a = (150 - (seatCount === 1 ? 60 : (i / (seatCount - 1)) * 120)) * (Math.PI / 180);
+    return { x: cx + Math.cos(a) * 300, y: dealerY + Math.sin(a) * 300 };
   };
 
   const call = (type: string, extra: Record<string, unknown> = {}) => send(type, extra);
 
   return (
     <div className="g-stage">
-      <svg viewBox="0 0 1000 580" className="g-svg" role="img" aria-label="Blackjack table">
+      <svg viewBox="0 0 1000 590" className="g-svg" role="img" aria-label="Blackjack table">
         <TableDefs id="bjk" />
-        <ellipse cx={cx} cy={cy} rx={482} ry={272} fill={`url(#bjk-rail)`} filter="url(#bjk-sh)" />
-        <ellipse cx={cx} cy={cy} rx={462} ry={256} fill="#2b1b0d" />
-        <ellipse cx={cx} cy={cy} rx={446} ry={242} fill={`url(#bjk-felt)`} stroke="rgba(226,200,148,0.36)" />
-        <ellipse cx={cx} cy={cy} rx={446} ry={242} fill={`url(#bjk-weave)`} />
-        <path d={`M ${cx - 330} ${cy + 20} A 360 190 0 0 0 ${cx + 330} ${cy + 20}`} className="g-arc" />
-        <text x={cx} y={72} textAnchor="middle" className="g-felt-title">
+        {/* standard blackjack table: straight dealer edge, half-round player edge */}
+        <path d="M 88 46 H 912 A 412 412 0 0 1 88 46 Z" fill="url(#bjk-rail)" filter="url(#bjk-sh)" />
+        <path d="M 106 64 H 894 A 394 394 0 0 1 106 64 Z" fill="#2b1b0d" />
+        <path d="M 114 72 H 886 A 386 386 0 0 1 114 72 Z" fill="url(#bjk-felt)" stroke="rgba(226,200,148,0.36)" />
+        <path d="M 114 72 H 886 A 386 386 0 0 1 114 72 Z" fill="url(#bjk-weave)" />
+
+        <text x={cx} y={104} textAnchor="middle" className="g-felt-title">
           BLACKJACK
         </text>
-        <text x={cx} y={92} textAnchor="middle" className="g-felt-caption">
+        <text x={cx} y={124} textAnchor="middle" className="g-felt-caption">
           PAYS 3 TO 2 · INSURANCE PAYS 2 TO 1
         </text>
-        <text x={cx} y={246} textAnchor="middle" className="g-felt-sub">
+        <text x={cx} y={142} textAnchor="middle" className="g-felt-sub">
           DEALER MUST DRAW TO 16 AND STAND ON ALL 17s
         </text>
 
+        {/* dealer */}
         <g>
-          <rect x={786} y={96} width={112} height={34} rx={3} className="g-shoe" />
-          <rect x={790} y={100} width={104} height={26} rx={2} className="g-shoe-in" />
-          <text x={842} y={118} textAnchor="middle" className="g-shoe-text">
-            SHOE · 6 DECKS
+          <text x={cx - 128} y={166} textAnchor="end" className="g-dealer-label">
+            DEALER
           </text>
-        </g>
-
-        <g transform={`translate(${cx - 150} 108)`}>
-          <text className="g-dealer-label">DEALER</text>
-          <rect x={-6} y={8} width={64} height={30} rx={3} className="g-total" />
-          <text x={26} y={28} textAnchor="middle" className="g-total-text">
-            {dealer.length && !(hideHole && dealer.length > 1) ? handTotal(hideHole ? [dealer[0]] : dealer) : dealer.length ? handTotal([dealer[0]]) : 0}
+          <rect x={cx - 120} y={176} width={64} height={30} rx={3} className="g-total" />
+          <text x={cx - 88} y={196} textAnchor="middle" className="g-total-text">
+            {dealer.length ? handTotal(hideHole ? [dealer[0]] : dealer) : 0}
           </text>
-        </g>
-
-        <g>
           {dealer.map((c, i) => {
-            const total = dealer.length;
             const step = 30;
-            const x = cx - ((total - 1) * step) / 2 + i * step - 26;
+            const x = cx - ((dealer.length - 1) * step) / 2 + i * step - 26;
             const hidden = hideHole && i === 1;
-            return <CardSvg key={`${i}-${c}-${hidden}`} card={c} x={x} y={138} down={hidden} rot={i === 0 ? -5 : 5} delay={i * 90} w={56} h={78} />;
+            return <CardSvg key={`${i}-${c}-${hidden}`} card={c} x={x} y={148} down={hidden} rot={i === 0 ? -5 : 5} delay={i * 90} w={56} h={78} />;
           })}
           {!dealer.length && (
             <>
-              <rect x={cx - 64} y={150} width={56} height={78} rx={5} className="g-card-slot" />
-              <rect x={cx + 4} y={150} width={56} height={78} rx={5} className="g-card-slot" />
+              <rect x={cx - 58} y={148} width={56} height={78} rx={5} className="g-card-slot" />
+              <rect x={cx + 2} y={148} width={56} height={78} rx={5} className="g-card-slot" />
             </>
           )}
         </g>
 
+        {/* dealer's chip tray, drop box and discard tray */}
+        <g>
+          <rect x={686} y={94} width={126} height={46} rx={4} className="g-chip-tray" />
+          {Array.from({ length: 12 }, (_, i) => (
+            <circle
+              key={i}
+              cx={698 + (i % 6) * 19}
+              cy={106 + Math.floor(i / 6) * 16}
+              r={6.5}
+              className={`g-fchip ${["c5", "c25", "c100", "c500"][i % 4]}`}
+            />
+          ))}
+          <text x={749} y={134} textAnchor="middle" className="g-tray-text">
+            CHIP TRAY
+          </text>
+          <rect x={686} y={146} width={126} height={16} rx={2} className="g-cash-drawer" />
+          <rect x={696} y={151} width={106} height={6} rx={1} className="g-cash-slot" />
+        </g>
+        <g>
+          <rect x={110} y={96} width={92} height={34} rx={3} className="g-shoe" />
+          <rect x={114} y={100} width={84} height={26} rx={2} className="g-shoe-in" />
+          <text x={156} y={118} textAnchor="middle" className="g-shoe-text">
+            DISCARD
+          </text>
+          <rect x={776} y={174} width={110} height={30} rx={3} className="g-shoe" />
+          <rect x={780} y={178} width={102} height={22} rx={2} className="g-shoe-in" />
+          <text x={831} y={194} textAnchor="middle" className="g-shoe-text">
+            SHOE · 6 DECKS
+          </text>
+        </g>
+
         {table.seats.map((s) => {
           const p = seatPos(s.seat);
+          const deg = 150 - (seatCount === 1 ? 60 : (s.seat / (seatCount - 1)) * 120);
           const h = s.player ? hands[s.player.id] : null;
           const isMe = s.player?.id === meId;
           const cards: string[] = h?.cards || [];
           const cw = 44;
           const step = 17;
+          const [ix0, iy0] = polar(cx, dealerY, 250, deg - 8);
+          const [ix1, iy1] = polar(cx, dealerY, 250, deg + 8);
           return (
             <g key={s.seat} className="g-seat">
+              {/* insurance field, above every player spot */}
+              <path d={`M ${ix0} ${iy0} A 250 250 0 0 1 ${ix1} ${iy1}`} className="g-insurance-line" />
+              <text x={cx + Math.cos((deg * Math.PI) / 180) * 232} y={dealerY + Math.sin((deg * Math.PI) / 180) * 232 + 3} textAnchor="middle" className="g-insurance-text">
+                INS
+              </text>
+
               <circle cx={p.x} cy={p.y} r={34} className={`g-bet-circle ${isMe ? "mine" : ""} ${s.player ? "taken" : ""}`} />
               <circle cx={p.x} cy={p.y} r={27} className="g-bet-circle-in" />
               <text x={p.x} y={p.y + 4} textAnchor="middle" className="g-bet-circle-text">
@@ -910,10 +996,14 @@ function BlackjackStage({ table, meId, refresh }: StageProps) {
             </g>
           );
         })}
+
+        <text x={cx} y={572} textAnchor="middle" className="g-felt-caption">
+          SIX SEATS · ONE DEALER · INSURANCE OFFERED ON ANY DEALER ACE
+        </text>
       </svg>
 
       <Console
-        rules="Blackjack pays 3:2 · Dealer stands on all 17s · Split not offered"
+        rules="Blackjack pays 3:2 · Insurance pays 2:1 · Dealer stands on all 17s · Split not offered"
         note={note || (waiting ? "The shoe is open until every hand at this table is finished." : null)}
       >
         <BetBar value={amount} onChange={setAmount} disabled={!!mine?.live || busy} />
@@ -1053,7 +1143,7 @@ function PokerStage({ table, meId, refresh }: StageProps) {
 
 /* ——— BACCARAT ——— */
 
-function BaccaratStage({ table, refresh }: StageProps) {
+function BaccaratStage({ table, meId, refresh }: StageProps) {
   const { busy, note, send } = useAct(table, refresh);
   const [amount, setAmount] = useState(50);
   const [side, setSide] = useState<"player" | "banker" | "tie">("player");
@@ -1121,9 +1211,9 @@ function BaccaratStage({ table, refresh }: StageProps) {
             {banker.length ? score(banker) : "—"}
           </text>
           {banker.map((c, i) => (
-            <CardSvg key={`${i}-${c}`} card={c} x={566 + i * 52} y={348} w={50} h={72} rot={(i - 1) * 5} delay={i * 120} />
+            <CardSvg key={`${i}-${c}`} card={c} x={566 + i * 52} y={338} w={50} h={72} rot={(i - 1) * 5} delay={i * 120} />
           ))}
-          {banker.length === 0 && <rect x={566} y={348} width={50} height={72} rx={5} className="g-card-slot" />}
+          {banker.length === 0 && <rect x={566} y={338} width={50} height={72} rx={5} className="g-card-slot" />}
         </g>
 
         <g transform="translate(824 208)">
@@ -1138,8 +1228,37 @@ function BaccaratStage({ table, refresh }: StageProps) {
           </text>
         </g>
 
-        <text x={500} y={470} textAnchor="middle" className="g-felt-sub">
-          {winner ? `LAST HAND · ${winner.toUpperCase()}` : "CHOOSE A BOX, THEN LET THE SALON DEAL"}
+        {/* six places at the table, each with its own chips */}
+        {table.seats.map((s) => {
+          const x = 250 + s.seat * 100;
+          const y = 430;
+          const isMe = s.player?.id === meId;
+          const theirs = s.player ? table.bets.filter((b) => b.playerId === s.player!.id) : [];
+          const stake = theirs.reduce((sum, b) => sum + b.amount, 0);
+          const sideLabel = theirs.length ? theirs[0].kind.replace("baccarat-", "").slice(0, 1).toUpperCase() : "";
+          return (
+            <g key={s.seat}>
+              <circle cx={x} cy={y} r={19} className={`g-bac-seat ${isMe ? "mine" : ""}`} />
+              <text x={x} y={y + 5} textAnchor="middle" className="g-bac-seat-initial">
+                {s.player ? (isMe ? "Y" : s.player.name.slice(0, 1).toUpperCase()) : s.seat + 1}
+              </text>
+              <text x={x} y={y + 34} textAnchor="middle" className="g-bac-seat-name">
+                {s.player ? (isMe ? "YOU" : s.player.name.split(" ")[0]) : "OPEN"}
+              </text>
+              {stake > 0 && (
+                <>
+                  <ChipMark x={x + 24} y={y - 4} amount={stake} mine={isMe} small />
+                  <text x={x - 24} y={y + 4} textAnchor="middle" className={`g-bac-seat-side ${sideLabel.toLowerCase()}`}>
+                    {sideLabel}
+                  </text>
+                </>
+              )}
+            </g>
+          );
+        })}
+
+        <text x={500} y={486} textAnchor="middle" className="g-felt-sub">
+          {winner ? `LAST HAND · ${winner.toUpperCase()}` : "SIX SEATS · CHOOSE A BOX, THEN LET THE SALON DEAL"}
         </text>
       </svg>
 
@@ -1242,6 +1361,15 @@ function VideoPokerStage({ table, meId, refresh }: StageProps) {
               </li>
             ))}
           </ul>
+          <p className="g-eyebrow">At the bar</p>
+          <div className="g-party-list">
+            {table.seats.map((s) => (
+              <div className="g-party-row" key={s.seat}>
+                <span className="g-party-name">{s.player ? (s.player.id === meId ? "You" : s.player.name.split(" ")[0]) : `Open seat ${s.seat + 1}`}</span>
+                <span className="g-party-tag">{s.player && table.state?.hands?.[s.player.id] ? "HOLDING" : s.player ? "READY" : "OPEN"}</span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -1332,6 +1460,18 @@ function KenoStage({ table, meId, refresh }: StageProps) {
               {result.hits}/5 · {result.prize > 0 ? `PAID ${fmt(result.prize)}` : "NO PAY"}
             </p>
           )}
+          <p className="g-eyebrow">Party tickets</p>
+          <div className="g-party-list">
+            {Object.entries<any>(table.state?.lastPicks || {}).map(([pid, r]) => (
+              <div className="g-party-row" key={pid}>
+                <span className="g-party-name">{pid === meId ? "You" : (r.name || "Friend").split(" ")[0]}</span>
+                <span className={`g-party-tag ${r.prize > 0 ? "good" : ""}`}>
+                  {r.hits}/5{r.prize > 0 ? ` · ${fmt(r.prize)}` : ""}
+                </span>
+              </div>
+            ))}
+            {!Object.keys(table.state?.lastPicks || {}).length && <span className="g-party-empty">Nobody has played this draw yet.</span>}
+          </div>
         </div>
       </div>
 
