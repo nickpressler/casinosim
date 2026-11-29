@@ -11,7 +11,7 @@ export type Room = {
 
 export type RoomPresence = {
   table?: string;
-  members: { name: string; mine?: boolean }[];
+  members: { name: string; picture?: string; seat?: number; mine?: boolean }[];
 };
 
 export const ROOMS: Room[] = [
@@ -82,6 +82,8 @@ export const ROOMS: Room[] = [
 ];
 
 type Box = { x: number; y: number; w: number; h: number };
+
+const inset = (b: Box, n: number): Box => ({ x: b.x + n, y: b.y + n, w: b.w - n * 2, h: b.h - n * 2 });
 
 /** The eight areas tile the floor exactly: no gaps, one room from wall to wall. */
 const BOX: Record<string, Box> = {
@@ -225,6 +227,13 @@ function PokerDecor({ b }: { b: Box }) {
 function VideoPokerDecor({ b }: { b: Box }) {
   return (
     <g>
+      <rect x={b.x + 24} y={b.y + 16} width={b.w - 48} height={3} className="fp-shelf" />
+      {Array.from({ length: 15 }, (_, i) => (
+        <g key={`b${i}`}>
+          <rect x={b.x + 36 + i * 45} y={b.y + 4} width={6} height={13} rx={2} className="fp-bottle" />
+          <rect x={b.x + 38 + i * 45} y={b.y + 1} width={2} height={5} className="fp-bottle-neck" />
+        </g>
+      ))}
       {Array.from({ length: 9 }, (_, i) => (
         <g key={i}>
           <rect x={b.x + 26 + i * 72} y={b.y + 40} width={46} height={28} rx={1} className="fp-object" />
@@ -287,6 +296,69 @@ function Decor({ id, b }: { id: string; b: Box }) {
     default:
       return null;
   }
+}
+
+function seatSpots(roomId: string, b: Box, count: number) {
+  const cx = b.x + b.w / 2;
+  const cy = b.y + (roomId === "keno" ? 104 : 92);
+  if (roomId === "slots" || roomId === "videopoker") {
+    return Array.from({ length: count }, (_, i) => ({
+      x: b.x + 42 + (i % 7) * 44,
+      y: b.y + (roomId === "slots" ? 190 : 152)
+    }));
+  }
+  if (roomId === "blackjack") {
+    return Array.from({ length: count }, (_, i) => ({
+      x: b.x + 70 + (i % 3) * 100 + (i % 2 ? 22 : -22),
+      y: b.y + 120
+    }));
+  }
+  if (roomId === "poker") {
+    return Array.from({ length: count }, (_, i) => ({
+      x: b.x + 120 + (i % 2) * 180 + (i % 2 ? 36 : -36),
+      y: b.y + 120
+    }));
+  }
+  const rx = roomId === "keno" ? 64 : 74;
+  const ry = roomId === "keno" ? 40 : 34;
+  return Array.from({ length: count }, (_, i) => {
+    const a = Math.PI * (0.16 + 0.68 * (count === 1 ? 0.5 : i / (count - 1)));
+    return { x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry + 18 };
+  });
+}
+
+function SeatAvatar({ x, y, person, id }: { x: number; y: number; person: RoomPresence["members"][number]; id: string }) {
+  const r = 11;
+  const initial = (person.name || "?").slice(0, 1).toUpperCase();
+  return (
+    <g>
+      <title>{`${person.name}${person.mine ? " (you)" : ""}`}</title>
+      <defs>
+        <clipPath id={id}>
+          <circle cx={x} cy={y} r={r - 1.5} />
+        </clipPath>
+      </defs>
+      <circle cx={x} cy={y} r={r + 2} className={`fp-seat-ring${person.mine ? " mine" : ""}`} />
+      {person.picture ? (
+        <image
+          href={person.picture}
+          x={x - r + 1.5}
+          y={y - r + 1.5}
+          width={(r - 1.5) * 2}
+          height={(r - 1.5) * 2}
+          preserveAspectRatio="xMidYMid slice"
+          clipPath={`url(#${id})`}
+        />
+      ) : (
+        <>
+          <circle cx={x} cy={y} r={r - 1.5} className="fp-seat-fallback" />
+          <text x={x} y={y + 3.6} textAnchor="middle" className="fp-seat-initial">
+            {initial}
+          </text>
+        </>
+      )}
+    </g>
+  );
 }
 
 /** The party marker: a brass pill that names the table in full. */
@@ -370,9 +442,10 @@ export function FloorPlan({
       {COLUMNS.map((x) => ROWS.map((y) => <circle key={`${x}-${y}`} cx={x} cy={y} r={3} className="fp-stud" />))}
 
       {ROOMS.map((room, index) => {
-        const b = BOX[room.id];
+        const b = inset(BOX[room.id], 7);
         const count = tables?.[room.id] ?? 0;
         const people = presence?.[room.id]?.members ?? [];
+        const spots = seatSpots(room.id, b, Math.max(people.length, 1));
         return (
           <g
             key={room.id}
@@ -392,6 +465,9 @@ export function FloorPlan({
             <rect x={b.x} y={b.y} width={b.w} height={b.h} className="fp-hit" />
             <rect x={b.x + 4} y={b.y + 4} width={b.w - 8} height={b.h - 8} className="fp-zone" />
             <Decor id={room.id} b={b} />
+            {people.map((p, i) => (
+              <SeatAvatar key={`${p.name}-${i}`} x={(spots[i] ?? spots[0]).x} y={(spots[i] ?? spots[0]).y} person={p} id={`fpav-${room.id}-${i}`} />
+            ))}
 
             <text x={b.x + 20} y={b.y + b.h - 47} className="fp-numeral">
               {room.numeral}

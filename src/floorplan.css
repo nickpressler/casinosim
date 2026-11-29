@@ -13,3 +13,16 @@
 .fp-presence-initial { font-family: var(--sans); font-size: 9px; font-weight: 600; fill: #14110a; }
 .fp-presence-more { font-family: var(--sans); font-size: 8.5px; fill: var(--brass-light); }
 .fp-presence-table { font-family: var(--sans); font-size: 9px; letter-spacing: 0.14em; fill: var(--brass-light); }
+
+/* party avatars on the floor */
+.fp-seat-ring {
+  fill: rgba(8, 22, 16, 0.9);
+  stroke: var(--brass);
+  stroke-width: 1.4;
+}
+.fp-seat-ring.mine { stroke: #fff3d2; stroke-width: 2; }
+.fp-seat-fallback { fill: #1d4a37; }
+.fp-seat-initial { font-family: var(--sans); font-size: 8px; font-weight: 600; fill: #f3eee4; }
+.fp-shelf { fill: rgba(226, 200, 148, 0.45); }
+.fp-bottle { fill: #23543f; stroke: rgba(226, 200, 148, 0.35); stroke-width: 0.5; }
+.fp-bottle-neck { fill: #c39a58; }

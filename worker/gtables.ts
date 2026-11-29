@@ -16,13 +16,53 @@ export async function openTable(db: Db, playerId: string, game: string): Promise
   const g = (game || "").toLowerCase();
   if (!SEATS[g]) throw new Error("Unknown game.");
   const partyId = await myPartyId(db, playerId);
-  const { rows } = await db.query(
-    `INSERT INTO public.casino_sim_tables (party_id, game, seats, state) VALUES ($1,$2,$3,$4) RETURNING id`,
-    [partyId, g, SEATS[g], JSON.stringify(initialState(g))]
+
+  // One table per game per party: entering a room joins the room's table
+  // instead of creating another one.
+  let existing: any = null;
+  if (partyId) {
+    const { rows } = await db.query(
+      `SELECT * FROM public.casino_sim_tables WHERE party_id=$1 AND game=$2 ORDER BY id LIMIT 1`,
+      [partyId, g]
+    );
+    existing = rows[0] ?? null;
+  } else {
+    const { rows } = await db.query(
+      `SELECT t.* FROM public.casino_sim_tables t
+         JOIN public.casino_sim_table_seats s ON s.table_id=t.id
+        WHERE s.player_id=$1 AND t.game=$2 AND t.party_id IS NULL
+        ORDER BY t.id LIMIT 1`,
+      [playerId, g]
+    );
+    existing = rows[0] ?? null;
+  }
+
+  let id: string;
+  if (existing) {
+    id = existing.id;
+  } else {
+    const { rows } = await db.query(
+      `INSERT INTO public.casino_sim_tables (party_id, game, seats, state) VALUES ($1,$2,$3,$4) RETURNING id`,
+      [partyId, g, SEATS[g], JSON.stringify(initialState(g))]
+    );
+    id = rows[0].id;
+    for (let s = 0; s < SEATS[g]; s++)
+      await db.query(`INSERT INTO public.casino_sim_table_seats (table_id, seat, player_id) VALUES ($1,$2,NULL)`, [id, s]);
+  }
+
+  const { rows: mine } = await db.query(
+    `SELECT seat FROM public.casino_sim_table_seats WHERE table_id=$1 AND player_id=$2`,
+    [id, playerId]
   );
-  const id = rows[0].id;
-  for (let s = 0; s < SEATS[g]; s++)
-    await db.query(`INSERT INTO public.casino_sim_table_seats (table_id, seat, player_id) VALUES ($1,$2,NULL)`, [id, s]);
+  if (!mine.length) {
+    const { rows: all } = await db.query(
+      `SELECT seat, player_id FROM public.casino_sim_table_seats WHERE table_id=$1 ORDER BY seat`,
+      [id]
+    );
+    const free = all.find((s: any) => !s.player_id);
+    if (!free) throw new Error("Every seat at that table is taken.");
+    await sit(db, id, playerId, free.seat);
+  }
   return id;
 }
 
