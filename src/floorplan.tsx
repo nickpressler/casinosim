@@ -1,5 +1,4 @@
-/** One continuous floor, divided into areas. Areas are to scale, labelled, and clickable. */
-import "./floorplan.css";
+/** One continuous carpet, divided into areas. Areas are to scale, labelled, and clickable. */
 
 export type Room = {
   id: string;
@@ -169,6 +168,7 @@ function BlackjackDecor({ b }: { b: Box }) {
         return (
           <g key={i}>
             <ellipse cx={cx} cy={cy} rx={48} ry={31} className="fp-table" />
+            <ellipse cx={cx} cy={cy} rx={36} ry={23} className="fp-table-inner" />
             <rect x={cx - 16} y={cy - 22} width={12} height={17} rx={1} className="fp-card" transform={`rotate(-9 ${cx - 10} ${cy - 14})`} />
             <rect x={cx - 2} y={cy - 24} width={12} height={17} rx={1} className="fp-card" transform={`rotate(7 ${cx + 4} ${cy - 16})`} />
             <path d={`M ${cx - 48} ${cy + 31} A 48 31 0 0 0 ${cx + 48} ${cy + 31}`} className="fp-table-inner" fill="none" />
@@ -289,33 +289,37 @@ function Decor({ id, b }: { id: string; b: Box }) {
   }
 }
 
+/** The party marker: a brass pill that names the table in full. */
 function Presence({ b, people, table }: { b: Box; people: RoomPresence["members"]; table?: string }) {
-  const shown = people.slice(0, 4);
+  const shown = people.slice(0, 3);
   const extra = people.length - shown.length;
-  const width = shown.length * 19 + (extra > 0 ? 18 : 0);
-  const startX = b.x + b.w - 18 - width + 10;
+  const label = table ? `TABLE ${table}` : `${people.length} HERE`;
+  const chipStep = 23;
+  const chipsW = shown.length * chipStep + (extra > 0 ? 20 : 0);
+  const width = 14 + chipsW + 10 + label.length * 8.6 + 14;
+  const x = b.x + b.w - 14 - width;
+  const y = b.y + 12;
   const names = people.map((p) => (p.mine ? `${p.name} (you)` : p.name)).join(", ");
   return (
     <g className="fp-presence">
       <title>{`${names}${table ? ` · table ${table}` : ""}`}</title>
-      {table && (
-        <text x={startX - 12} y={b.y + 27} textAnchor="end" className="fp-presence-table">
-          TABLE {table}
-        </text>
-      )}
+      <rect x={x} y={y} width={width} height={38} rx={2} className="fp-presence-pill" />
       {shown.map((p, i) => (
         <g key={i}>
-          <circle cx={startX + i * 19} cy={b.y + 21} r={9.5} className="fp-presence-dot" />
-          <text x={startX + i * 19} y={b.y + 24.5} textAnchor="middle" className="fp-presence-initial">
+          <circle cx={x + 14 + 11 + i * chipStep} cy={y + 19} r={11} className="fp-presence-dot" />
+          <text x={x + 14 + 11 + i * chipStep} y={y + 23} textAnchor="middle" className="fp-presence-initial">
             {(p.name || "?").slice(0, 1).toUpperCase()}
           </text>
         </g>
       ))}
       {extra > 0 && (
-        <text x={startX + shown.length * 19} y={b.y + 24.5} textAnchor="middle" className="fp-presence-more">
+        <text x={x + 14 + 11 + shown.length * chipStep} y={y + 23} textAnchor="middle" className="fp-presence-more">
           +{extra}
         </text>
       )}
+      <text x={x + 14 + chipsW + 10} y={y + 24} className="fp-presence-table">
+        {label}
+      </text>
     </g>
   );
 }
@@ -334,19 +338,27 @@ export function FloorPlan({
   return (
     <svg className="floorplan" viewBox="0 0 1200 780" role="group" aria-label="Casino floor plan">
       <defs>
-        <radialGradient id="fpFelt" cx="50%" cy="42%" r="74%">
-          <stop offset="0%" stopColor="#11503c" />
-          <stop offset="58%" stopColor="#0b3a2b" />
-          <stop offset="100%" stopColor="#061f17" />
+        <pattern id="fpCarpetWeave" width="96" height="96" patternUnits="userSpaceOnUse">
+          <rect width="96" height="96" fill="#170f0d" />
+          <path d="M48 6 C60 20 60 30 48 44 C36 30 36 20 48 6 Z" fill="rgba(185,146,74,0.11)" />
+          <path d="M48 52 C60 66 60 76 48 90 C36 76 36 66 48 52 Z" fill="rgba(185,146,74,0.07)" />
+          <circle cx="48" cy="48" r="3" fill="rgba(226,200,148,0.24)" />
+          <path d="M0 48 h17 M79 48 h17" stroke="rgba(185,146,74,0.16)" strokeWidth="1" />
+          <path d="M6 6 l10 10 M90 6 l-10 10 M6 90 l10 -10 M90 90 l-10 -10" stroke="rgba(185,146,74,0.10)" strokeWidth="1" />
+        </pattern>
+        <radialGradient id="fpVignette" cx="50%" cy="44%" r="76%">
+          <stop offset="52%" stopColor="#000000" stopOpacity="0" />
+          <stop offset="100%" stopColor="#000000" stopOpacity="0.62" />
         </radialGradient>
-        <linearGradient id="fpCarpet" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id="fpCarpetEdge" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#0b0d0e" />
           <stop offset="100%" stopColor="#08090a" />
         </linearGradient>
       </defs>
 
-      <rect x="0" y="0" width="1200" height="780" fill="url(#fpCarpet)" />
-      <rect x="22" y="24" width="1156" height="712" fill="url(#fpFelt)" />
+      <rect x="0" y="0" width="1200" height="780" fill="url(#fpCarpetEdge)" />
+      <rect x="22" y="24" width="1156" height="712" fill="url(#fpCarpetWeave)" />
+      <rect x="22" y="24" width="1156" height="712" fill="url(#fpVignette)" pointerEvents="none" />
       <rect x="30" y="32" width="1140" height="696" className="fp-inlay" />
 
       {COLUMNS.map((x) => (
@@ -355,11 +367,9 @@ export function FloorPlan({
       {ROWS.map((y) => (
         <line key={`r${y}`} x1="22" y1={y} x2="1178" y2={y} className="fp-divide" />
       ))}
-      {COLUMNS.map((x) =>
-        ROWS.map((y) => <circle key={`${x}-${y}`} cx={x} cy={y} r={3} className="fp-stud" />)
-      )}
+      {COLUMNS.map((x) => ROWS.map((y) => <circle key={`${x}-${y}`} cx={x} cy={y} r={3} className="fp-stud" />))}
 
-      {ROOMS.map((room) => {
+      {ROOMS.map((room, index) => {
         const b = BOX[room.id];
         const count = tables?.[room.id] ?? 0;
         const people = presence?.[room.id]?.members ?? [];
@@ -367,6 +377,7 @@ export function FloorPlan({
           <g
             key={room.id}
             className={`fp-room${active === room.id ? " is-active" : ""}`}
+            style={{ animationDelay: `${index * 55}ms` }}
             onClick={() => onPick(room.id)}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {

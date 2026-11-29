@@ -1,0 +1,258 @@
+/* ——— the carpet and the plan ——— */
+.fp-inlay { fill: none; stroke: rgba(185, 146, 74, 0.16); }
+.fp-divide { stroke: rgba(185, 146, 74, 0.2); stroke-width: 1; }
+.fp-stud { fill: rgba(226, 200, 148, 0.42); }
+.fp-table { fill: #0e5a3f; stroke: rgba(185, 146, 74, 0.55); stroke-width: 1.6; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.55)); }
+.fp-table-inner { fill: none; stroke: rgba(243, 238, 228, 0.16); stroke-width: 0.8; }
+.fp-object { fill: #12100e; stroke: rgba(185, 146, 74, 0.32); stroke-width: 0.9; }
+.fp-object-detail { fill: none; stroke: rgba(226, 200, 148, 0.38); stroke-width: 0.9; }
+.fp-object-dot { fill: rgba(226, 200, 148, 0.55); }
+.fp-stool { fill: #1a1410; stroke: rgba(185, 146, 74, 0.3); stroke-width: 0.9; }
+.fp-counter { fill: rgba(185, 146, 74, 0.3); }
+.fp-zone { fill: transparent; stroke: transparent; stroke-width: 1; transition: fill 0.25s ease, stroke 0.25s ease; }
+.fp-room:hover .fp-zone { fill: rgba(226, 200, 148, 0.05); }
+.fp-room.is-active .fp-zone { fill: rgba(226, 200, 148, 0.06); stroke: rgba(226, 200, 148, 0.55); }
+.fp-room:focus-visible .fp-zone { stroke: var(--brass-light); stroke-dasharray: 4 3; }
+
+@keyframes fpIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+.fp-room { animation: fpIn 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 0.55; r: 3; }
+  50% { opacity: 1; r: 4; }
+}
+.fp-live-dot { animation: pulseDot 2.8s ease-in-out infinite; }
+
+/* the party pill: brass frame, light letters, readable at a glance */
+.fp-presence-pill {
+  fill: rgba(5, 7, 7, 0.72);
+  stroke: rgba(226, 200, 148, 0.55);
+  stroke-width: 1;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
+}
+.fp-presence-dot { fill: var(--brass); stroke: #071a13; stroke-width: 1.4; }
+.fp-presence-initial { font-family: var(--sans); font-size: 11px; font-weight: 600; fill: #14110a; }
+.fp-presence-more { font-family: var(--sans); font-size: 11px; fill: var(--brass-light); }
+.fp-presence-table {
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  fill: var(--ivory);
+}
+.fp-live-count { font-size: 9px; }
+
+/* where the party is, spelled out under the plan */
+.party-here {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 0;
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+  color: var(--brass-light);
+}
+.party-here b { color: var(--ivory); font-weight: 500; letter-spacing: 0.12em; }
+.party-here-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brass);
+  box-shadow: 0 0 0 3px rgba(185, 146, 74, 0.16);
+  flex: 0 0 auto;
+}
+
+/* ——— the table itself ——— */
+.table-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: radial-gradient(120% 120% at 50% 0%, #0b1310 0%, #08090a 62%);
+  border: 1px solid rgba(185, 146, 74, 0.22);
+  box-shadow: inset 0 0 80px rgba(0, 0, 0, 0.65);
+}
+.table-svg .seat { cursor: pointer; }
+.table-svg .seat:hover circle { filter: brightness(1.18); }
+.tbl-label {
+  font-family: var(--sans);
+  font-size: 10px;
+  letter-spacing: 0.28em;
+  fill: rgba(226, 200, 148, 0.72);
+  text-transform: uppercase;
+}
+.tbl-seat-name {
+  font-family: var(--sans);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  fill: rgba(243, 238, 228, 0.66);
+}
+.tbl-centre {
+  font-family: var(--display);
+  font-size: 16px;
+  fill: rgba(243, 238, 228, 0.9);
+  letter-spacing: 0.06em;
+}
+
+/* ——— game surfaces read as felt tables under brass light ——— */
+.game-grid .panel,
+.game-stack .panel {
+  border-color: rgba(185, 146, 74, 0.22);
+  background:
+    radial-gradient(130% 120% at 50% -20%, rgba(14, 74, 55, 0.5) 0%, rgba(8, 12, 11, 0.92) 58%),
+    #08090a;
+  position: relative;
+}
+.game-grid .panel::before,
+.game-stack .panel::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(226, 200, 148, 0.55), transparent);
+}
+.game-grid .panel h3,
+.game-stack .panel h3 {
+  letter-spacing: 0.01em;
+}
+.chips .chip { transition: transform 0.16s ease, box-shadow 0.16s ease; }
+.chips .chip:hover { transform: translateY(-3px); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.5); }
+.chips .chip:active { transform: translateY(0) scale(0.97); }
+
+@keyframes dealIn {
+  from { opacity: 0; transform: translateY(-14px) rotate(-8deg) scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+.cards .pcard { animation: dealIn 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.cards .pcard:nth-child(2) { animation-delay: 0.07s; }
+.cards .pcard:nth-child(3) { animation-delay: 0.14s; }
+.cards .pcard:nth-child(4) { animation-delay: 0.21s; }
+.cards .pcard:nth-child(5) { animation-delay: 0.28s; }
+
+.wheel {
+  transition: transform 2.4s cubic-bezier(0.16, 0.8, 0.12, 1);
+  box-shadow: 0 0 0 1px rgba(185, 146, 74, 0.5), 0 18px 40px rgba(0, 0, 0, 0.6);
+}
+.dice { text-shadow: 0 6px 18px rgba(0, 0, 0, 0.6); }
+
+/* ——— the room's front page ——— */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: none; }
+}
+.masthead > div:first-child { animation: rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.masthead .house-card { animation: rise 1s 0.12s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.section-head { animation: rise 0.9s 0.18s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.floor-readout { animation: rise 0.9s 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+.btn { position: relative; overflow: hidden; }
+.btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.28) 45%, transparent 70%);
+  transform: translateX(-120%);
+  transition: transform 0.7s ease;
+  pointer-events: none;
+}
+.btn:hover::after { transform: translateX(120%); }
+
+/* ——— the house pays ——— */
+.celebrate {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.celebrate-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(45% 45% at 50% 46%, rgba(226, 200, 148, 0.22), transparent 70%);
+  animation: glowPulse 1.6s ease-out both;
+}
+@keyframes glowPulse {
+  0% { opacity: 0; }
+  25% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.celebrate-copy {
+  position: relative;
+  text-align: center;
+  color: var(--ivory);
+  animation: winPop 2.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.celebrate-kicker {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+  color: var(--brass-light);
+}
+.celebrate-copy strong {
+  display: block;
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: clamp(54px, 8vw, 96px);
+  line-height: 0.95;
+  color: #f6ecd8;
+  text-shadow: 0 0 40px rgba(226, 200, 148, 0.45);
+}
+.celebrate-amount {
+  display: block;
+  margin-top: 8px;
+  font-family: var(--display);
+  font-size: 30px;
+  color: var(--brass-light);
+  letter-spacing: 0.1em;
+}
+@keyframes winPop {
+  0% { opacity: 0; transform: scale(0.86) translateY(10px); }
+  12% { opacity: 1; transform: scale(1.02); }
+  22% { transform: scale(1); }
+  78% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-14px); }
+}
+.celebrate-pieces { position: absolute; inset: 0; }
+.piece {
+  position: absolute;
+  left: 50%;
+  top: 54%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f3e3bd, #b9924a 55%, #6d5423);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  animation-name: burst;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+  animation-fill-mode: both;
+}
+.piece.p1 { border-radius: 2px; background: linear-gradient(160deg, #e2c894, #8d6a2c); }
+.piece.p2 { width: 7px; height: 7px; background: #f3eee4; opacity: 0.9; }
+.piece.p3 { width: 12px; height: 12px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #a7e3c3, #1a6b4f 60%, #07301f); }
+@keyframes burst {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+  15% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0.9); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fp-room,
+  .masthead > div:first-child,
+  .masthead .house-card,
+  .section-head,
+  .floor-readout,
+  .cards .pcard,
+  .fp-live-dot,
+  .celebrate-copy,
+  .celebrate-glow,
+  .celebrate-pieces .piece,
+  .btn::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .wheel { transition: none; }
+}
