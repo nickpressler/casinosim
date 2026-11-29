@@ -57,12 +57,17 @@ export type LunemoCallback =
   | { kind: "error"; message: string }
   | null;
 
+// The callback is cached so a caller that reads it before config has loaded
+// does not consume it: the next call still sees the same code/error.
+let cached: LunemoCallback | undefined;
+
 /** Reads the callback query once, clears it from the address bar and returns it. */
 export function readLunemoCallback(): LunemoCallback {
+  if (cached !== undefined) return cached;
   const params = new URLSearchParams(location.search);
   const code = params.get("code");
   const error = params.get("error");
-  if (!code && !error) return null;
+  if (!code && !error) return (cached = null);
 
   const expected = sessionStorage.getItem(STATE_KEY) ?? "";
   const verifier = sessionStorage.getItem(VERIFIER_KEY) ?? "";
@@ -71,18 +76,19 @@ export function readLunemoCallback(): LunemoCallback {
   history.replaceState({}, "", redirectUri());
 
   if (error) {
-    return {
+    return (cached = {
       kind: "error",
       message:
         error === "access_denied"
           ? "Lunemo sign-in was cancelled."
           : params.get("error_description") || "Lunemo could not complete that sign-in."
-    };
+    });
   }
-  if (!verifier) return { kind: "error", message: "Start “Continue with Lunemo” again from this page." };
+  if (!verifier)
+    return (cached = { kind: "error", message: "Start “Continue with Lunemo” again from this page." });
   const returned = params.get("state") ?? "";
   if (!expected || returned !== expected) {
-    return { kind: "error", message: "That Lunemo sign-in did not match this tab. Try again." };
+    return (cached = { kind: "error", message: "That Lunemo sign-in did not match this tab. Try again." });
   }
-  return { kind: "code", code: code as string, verifier };
+  return (cached = { kind: "code", code: code as string, verifier });
 }
