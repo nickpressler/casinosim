@@ -1048,14 +1048,21 @@ function CrapsStage({ table, meId, refresh }: StageProps) {
 /* ——— BLACKJACK ——— */
 
 function BlackjackStage({ table, meId, refresh }: StageProps) {
-  const { busy, note, send } = useAct(table, refresh);
+  const { busy, note, send, setNote } = useAct(table, refresh);
   const [amount, setAmount] = useState(50);
   const hands = table.state?.hands || {};
   const phase = table.state?.phase;
   const dealer: string[] = table.state?.dealer?.length ? table.state.dealer : [];
   const hideHole = phase === "player";
   const mine = hands[meId];
-  const waiting = !!mine && !mine.live && phase === "player";
+  const dealerUpAce = dealer[0]?.startsWith("A") ?? false;
+  const unresolvedInsurance = Object.values<any>(hands).filter(
+    (h) => h && h.prize === undefined && h.insuranceAvailable && !h.insuranceDecided
+  );
+  const insuranceOpen = phase === "player" && dealerUpAce && unresolvedInsurance.length > 0;
+  const mineOffer = Boolean(mine && mine.prize === undefined && mine.insuranceAvailable && !mine.insuranceDecided);
+  const insurancePrice = mine ? Math.floor(mine.bet / 2) : 0;
+  const waiting = !!mine && !mine.live && phase === "player" && !insuranceOpen;
   const mySeat = table.seats.find((s) => s.player?.id === meId)?.seat ?? -1;
   const cx = 500;
   const dealerY = 92;
@@ -1066,7 +1073,17 @@ function BlackjackStage({ table, meId, refresh }: StageProps) {
     return { x: cx + Math.cos(a) * 300, y: dealerY + Math.sin(a) * 300 };
   };
 
-  const call = (type: string, extra: Record<string, unknown> = {}) => send(type, extra);
+  const call = async (type: string, extra: Record<string, unknown> = {}) => {
+    const r = await send(type, extra);
+    const res = r?.result;
+    if (!res) return r;
+    if (res.insurance === "accepted") setNote(`Insurance accepted · ${fmt(res.amount)} chips.`);
+    else if (res.insurance === "declined") setNote("Insurance declined.");
+    else if (res.outcome === "dealer blackjack") {
+      setNote(res.insurancePrize > 0 ? `Dealer blackjack · insurance paid ${fmt(res.insurancePrize)} chips.` : "Dealer blackjack.");
+    }
+    return r;
+  };
 
   return (
     <div className="g-stage">
@@ -1081,11 +1098,11 @@ function BlackjackStage({ table, meId, refresh }: StageProps) {
         <text x={cx} y={104} textAnchor="middle" className="g-felt-title">
           BLACKJACK
         </text>
-        <text x={cx} y={124} textAnchor="middle" className="g-felt-caption">
+        <text x={cx} y={124} textAnchor="middle" className="g-table-title">
           PAYS 3 TO 2
         </text>
         <text x={cx} y={142} textAnchor="middle" className="g-felt-sub">
-          DEALER MUST DRAW TO 16 AND STAND ON ALL 17s
+          DEALER MUST DRAW TO 16 AND STAND ON ALL 17s · INSURANCE PAYS 2 TO 1
         </text>
 
         {/* dealer */}
@@ -1171,12 +1188,17 @@ function BlackjackStage({ table, meId, refresh }: StageProps) {
                 />
               ))}
 
-              <rect x={p.x - 40} y={p.y + 36} width={80} height={20} rx={2} className={isMe ? "g-nameplate mine" : "g-nameplate"} />
+              <rect x={p.x - 40} y={p.y + 36} width={80} height={20} rx={2} className={isMe ? "g-nameplate mine"  : "g-nameplate"} />
               <text x={p.x} y={p.y + 50} textAnchor="middle" className="g-nameplate-text">
                 {s.player ? (isMe ? "YOU" : s.player.name.split(" ")[0]) : "OPEN SEAT"}
               </text>
               {h && cards.length > 0 && (
-                <text x={p.x} y={p.y + 76} textAnchor="middle" className={`g-hand-total ${h.outcome === "bust" ? "bad" : h.outcome === "win" || h.outcome === "blackjack" ? "good" : ""}`}>
+                <text
+                  x={p.x}
+                  y={p.y + 76}
+                  textAnchor="middle"
+                  className={`g-hand-total ${h.outcome === "bust" || h.outcome === "dealer blackjack" ? "bad" : h.outcome === "win" || h.outcome === "blackjack" ? "good" : ""}`}
+                >
                   {handTotal(cards)}
                   {h.outcome ? ` · ${h.outcome.toUpperCase()}` : ""}
                 </text>
@@ -1186,30 +1208,57 @@ function BlackjackStage({ table, meId, refresh }: StageProps) {
         })}
 
         <text x={cx} y={572} textAnchor="middle" className="g-felt-caption">
-          SIX SEATS · ONE DEALER · INSURANCE NOT OFFERED
+          {insuranceOpen
+            ? `DEALER SHOWS AN ACE · INSURANCE OPEN${mineOffer ? " · YOUR DECISION IS DUE" : " · WAITING ON THE TABLE"}`
+            : "SIX SEATS · ONE DEALER · INSURANCE PAYS 2 TO 1"}
         </text>
       </svg>
 
+      {insuranceOpen && (
+        <div className="g-insurance" role="group" aria-label="Blackjack insurance offer">
+          <div className="g-insurance-copy">
+            <b>Dealer shows an ace.</b>
+            <span>
+              {mineOffer
+                ? mine.natural
+                  ? `Take even money for ${fmt(insurancePrice)} or let the blackjack ride.`
+                  : `Insurance costs ${fmt(insurancePrice)} and pays 2 to 1 if the dealer has blackjack.`
+                : `Waiting on ${unresolvedInsurance.length} ${unresolvedInsurance.length === 1 ? "decision" : "decisions"} at this table.`}
+            </span>
+          </div>
+          {mineOffer && (
+            <div className="g-insurance-actions">
+              <button className="g-btn gold" onClick={() => call("insurance", { amount: insurancePrice })} disabled={busy}>
+                {mine.natural ? `Take even money · ${insurancePrice}` : `Take insurance · ${insurancePrice}`}
+              </button>
+              <button className="g-btn ghost" onClick={() => call("insurance", { decline: true })} disabled={busy}>
+                {mine.natural ? "Let it ride" : "No insurance"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       <Console
-        rules="Blackjack pays 3:2 · Dealer stands on all 17s · Insurance is not offered · Split not offered"
+        rules="Blackjack pays 3:2 · Dealer stands on all 17s · Insurance costs half the bet and pays 2:1 · Split not offered"
         note={note || (waiting ? "The shoe is open until every hand at this table is finished." : null)}
       >
-        <BetBar value={amount} onChange={setAmount} disabled={!!mine?.live || busy} />
-        {mine?.live ? (
+        <BetBar value={amount} onChange={setAmount} disabled={!!mine?.live || busy || insuranceOpen} />
+        {mine?.live && !mineOffer ? (
           <>
-            <button className="g-btn gold" onClick={() => call("hit")} disabled={busy}>
+            <button className="g-btn gold" onClick={() => call("hit")} disabled={busy || insuranceOpen}>
               Hit
             </button>
-            <button className="g-btn ghost" onClick={() => call("stand")} disabled={busy}>
+            <button className="g-btn ghost" onClick={() => call("stand")} disabled={busy || insuranceOpen}>
               Stand
             </button>
-            <button className="g-btn ghost" onClick={() => call("double")} disabled={busy || mine.cards.length !== 2}>
+            <button className="g-btn ghost" onClick={() => call("double")} disabled={busy || insuranceOpen || mine.cards.length !== 2}>
               Double
             </button>
           </>
         ) : (
-          <button className="g-btn gold" onClick={() => call("bet", { amount })} disabled={busy || waiting}>
-            {waiting ? "Hand in play" : `Deal · ${amount}`}
+          <button className="g-btn gold" onClick={() => call("bet", { amount })} disabled={busy || waiting || insuranceOpen}>
+            {waiting || insuranceOpen ? "Hand in play" : `Deal · ${amount}`}
           </button>
         )}
         {mySeat >= 0 && <span className="g-console-meta">Seat {mySeat + 1} · Round {table.round}</span>}
@@ -1281,11 +1330,10 @@ function PokerStage({ table, meId, refresh }: StageProps) {
             <g key={s.seat}>
               <circle cx={p.x} cy={p.y} r={30} className={`g-poker-seat ${isMe ? "mine" : ""}`} />
               <text x={p.x} y={p.y + 5} textAnchor="middle" className="g-poker-initial">
-                {s.player ? (isMe ? "Y" : s.player.name.slice(0, 1).toUpperCase()) : "·"}
+                {s.player ? (s.player.id === meId ? "Y" : s.player.name.slice(0, 1).toUpperCase()) : "·"}
               </text>
-              <text x={p.x} y={nameY} textAnchor="middle" className="g-poker-name">
-                {s.player ? (isMe ? "YOU" : s.player.name.split(" ")[0]) : "OPEN"}
-                {h ? ` · ${fmt(h.bet)}` : ""}
+              <text x={p.x} y={nameY} className="g-poker-name" textAnchor="middle">
+                {s.player ? (s.player.id === meId ? "YOU" : s.player.name.split(" ")[0]) : "OPEN"}{h ? ` · ${fmt(h.bet)}` : ""}
               </text>
               {h?.cards?.map((c: string, i: number) => (
                 <CardSvg

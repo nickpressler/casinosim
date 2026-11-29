@@ -1,7 +1,7 @@
 import type { Db } from "./pgdb.js";
 import { loadTable } from "./gtables.js";
 import { crapsBet, crapsRoll, rouletteBet, rouletteSpin, slotsSpin } from "./acts1.js";
-import { blackjackBet, blackjackPlay } from "./acts2.js";
+import { blackjackBet, blackjackInsurance, blackjackPlay } from "./acts2.js";
 import { baccaratDeal, kenoPlay, pokerAnte, pokerShowdown, videopokerDeal, videopokerDraw } from "./acts3.js";
 
 // Public engine API (unchanged): parties, tables, shared state, game actions.
@@ -33,8 +33,10 @@ export async function doAction(db: Db, me: any, type: string, body: any): Promis
     case "blackjack:stand":
     case "blackjack:double":
       return blackjackPlay(db, me, t, type);
+    case "blackjack:insurance":
+      return blackjackInsurance(db, me, t, body);
     case "poker:ante":
-      return pokerAnte(db, me, t, body);
+      return pokerAnte(db, me, t);
     case "poker:showdown":
       return pokerShowdown(db, me, t);
     case "baccarat:deal":

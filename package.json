@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "test:roulette": "node scripts/roulette-regression.mjs"
+    "test:roulette": "node scripts/roulette-regression.mjs",
+    "test:blackjack": "node scripts/blackjack-insurance-regression.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -17,7 +18,7 @@
   "dependencies": {
     "pg": "^8.23.1",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.12"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
