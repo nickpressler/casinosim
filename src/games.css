@@ -89,7 +89,6 @@
   font-weight: 600;
   letter-spacing: 0.02em;
   cursor: pointer;
-  text-transform: none;
   transition: transform 0.16s ease, box-shadow 0.16s ease;
   box-shadow: 0 5px 12px rgba(0, 0, 0, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.18);
   background-image: repeating-conic-gradient(rgba(255, 255, 255, 0.55) 0deg 10deg, transparent 10deg 45deg);
@@ -190,7 +189,7 @@
 .g-turret { fill: url(#rlt-rail); stroke: #6b4a22; stroke-width: 1.2; }
 .g-turret-arm { stroke: rgba(240, 213, 154, 0.85); stroke-width: 2; }
 .g-turret-knob { fill: #f0d59a; stroke: #7a5a24; stroke-width: 1.2; }
-.g-wheel-marker { fill: #f0d59a; stroke: #7a5a24; stroke-width: 0.6; }
+.g-wheel-marker { fill: #f0d59a; stroke: #7a5a24; stroke-width: 0.8; }
 .g-wheel-caption { font-family: var(--sans); font-size: 8px; letter-spacing: 0.26em; fill: rgba(226, 200, 148, 0.55); }
 .g-wheel-rail { fill: #241608; stroke: rgba(226, 200, 148, 0.55); stroke-width: 2; }
 .g-wheel-rim { fill: #43290f; stroke: #c39a58; stroke-width: 1.4; }
@@ -215,7 +214,7 @@
 .g-point-text.on { fill: #f3eee4; }
 .g-puck { fill: #17181a; stroke: rgba(243, 238, 228, 0.4); }
 .g-puck.on { fill: #f3eee4; stroke: #17181a; }
-.g-puck-text { font-family: sans-serif; font-size: 7px; font-weight: 700; letter-spacing: 0.08em; fill: #f3eee4; }
+.g-puck-text { font-family: var(--sans); font-size: 7px; font-weight: 700; letter-spacing: 0.08em; fill: #f3eee4; }
 .g-puck.on + .g-puck-text { fill: #17181a; }
 .g-passline { fill: rgba(6, 30, 21, 0.5); stroke: rgba(226, 200, 148, 0.55); stroke-width: 1.2; }
 .g-passline-text { font-family: var(--sans); font-size: 13px; font-weight: 600; letter-spacing: 0.34em; fill: var(--brass-light); }
@@ -250,7 +249,7 @@
 .g-poker-seat { fill: rgba(5, 16, 11, 0.85); stroke: rgba(226, 200, 148, 0.35); }
 .g-poker-seat.mine { stroke: var(--brass-light); stroke-width: 2; }
 .g-poker-initial { font-family: var(--display); font-size: 17px; fill: rgba(243, 238, 228, 0.85); }
-.g-poker-name { font-family: var(--sans); font-size: 8px; letter-spacing: 0.18em; fill: rgba(226, 200, 148, 0.7); }
+.g-poker-name { font-family: var(--sans); font-size: 8px; letter-spacing: 0.3em; fill: rgba(226, 200, 148, 0.7); }
 .g-ante { font-family: var(--sans); font-size: 9px; fill: rgba(226, 200, 148, 0.75); }
 .g-pot-felt { fill: rgba(0, 0, 0, 0.22); stroke: rgba(226, 200, 148, 0.25); stroke-dasharray: 3 4; }
 .g-winner { font-family: var(--display); font-size: 18px; letter-spacing: 0.08em; fill: var(--brass-light); }
@@ -478,5 +477,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .g-deal, .g-tumble, .g-ball.is-orbit, .g-cabinet.is-spinning .g-cab-reel span, .g-keno-num.shown { animation: none; }
-  .g-wheel-rotor { width: 100%; height: 100%; transition-duration: 0.6s; }
+  .g-wheel-rotor { transition-duration: 0.6s; }
 }
