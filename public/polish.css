@@ -1,7 +1,7 @@
 /* Late-loaded legibility pass: the party marker reads at desktop width, seat labels stay legible over brass. */
 svg .fp-presence-initial { font-size: 14px; }
 svg .fp-presence-more { font-size: 14px; }
-svg .fp-presence-table { font-size: 22px; letter-spacing: 0.06em; }
+svg .fp-presence-table { font-size: 21px; letter-spacing: 0.04em; }
 svg .fp-presence-pill { filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55)); }
 
 .table-svg .tbl-seat-name {
