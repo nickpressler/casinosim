@@ -1,4 +1,5 @@
-/** Top-down plan of the floor. Rooms are drawn to scale, labelled, and clickable. */
+/** One continuous floor, divided into areas. Areas are to scale, labelled, and clickable. */
+import "./floorplan.css";
 
 export type Room = {
   id: string;
@@ -7,6 +8,11 @@ export type Room = {
   note: string;
   blurb: string;
   stakes: string;
+};
+
+export type RoomPresence = {
+  table?: string;
+  members: { name: string; mine?: boolean }[];
 };
 
 export const ROOMS: Room[] = [
@@ -78,23 +84,27 @@ export const ROOMS: Room[] = [
 
 type Box = { x: number; y: number; w: number; h: number };
 
+/** The eight areas tile the floor exactly: no gaps, one room from wall to wall. */
 const BOX: Record<string, Box> = {
-  slots: { x: 44, y: 52, w: 352, h: 196 },
-  roulette: { x: 428, y: 52, w: 300, h: 196 },
-  craps: { x: 760, y: 52, w: 396, h: 196 },
-  blackjack: { x: 44, y: 282, w: 300, h: 190 },
-  baccarat: { x: 376, y: 282, w: 352, h: 190 },
-  poker: { x: 760, y: 282, w: 396, h: 190 },
-  videopoker: { x: 44, y: 506, w: 520, h: 204 },
-  keno: { x: 596, y: 506, w: 560, h: 204 }
+  slots: { x: 22, y: 24, w: 388, h: 242 },
+  roulette: { x: 410, y: 24, w: 332, h: 242 },
+  craps: { x: 742, y: 24, w: 436, h: 242 },
+  blackjack: { x: 22, y: 266, w: 388, h: 226 },
+  baccarat: { x: 410, y: 266, w: 332, h: 226 },
+  poker: { x: 742, y: 266, w: 436, h: 226 },
+  videopoker: { x: 22, y: 492, w: 720, h: 244 },
+  keno: { x: 742, y: 492, w: 436, h: 244 }
 };
+
+const COLUMNS = [410, 742];
+const ROWS = [266, 492];
 
 function SlotsDecor({ b }: { b: Box }) {
   const machines = [];
-  for (let row = 0; row < 2; row++) {
+  for (let row = 0; row < 3; row++) {
     for (let col = 0; col < 7; col++) {
       const x = b.x + 22 + col * 45;
-      const y = b.y + 34 + row * 34;
+      const y = b.y + 36 + row * 36;
       machines.push(
         <g key={`${row}-${col}`}>
           <rect x={x} y={y} width={34} height={24} rx={1} className="fp-object" />
@@ -109,11 +119,11 @@ function SlotsDecor({ b }: { b: Box }) {
 
 function RouletteDecor({ b }: { b: Box }) {
   const cx = b.x + b.w / 2;
-  const cy = b.y + 92;
+  const cy = b.y + 104;
   return (
     <g>
-      <ellipse cx={cx} cy={cy} rx={94} ry={46} className="fp-table" />
-      <ellipse cx={cx} cy={cy} rx={70} ry={32} className="fp-table-inner" />
+      <ellipse cx={cx} cy={cy} rx={96} ry={48} className="fp-table" />
+      <ellipse cx={cx} cy={cy} rx={72} ry={34} className="fp-table-inner" />
       <circle cx={cx} cy={cy} r={17} className="fp-wheel" />
       {Array.from({ length: 12 }, (_, i) => {
         const a = (i / 12) * Math.PI * 2;
@@ -134,11 +144,11 @@ function RouletteDecor({ b }: { b: Box }) {
 
 function CrapsDecor({ b }: { b: Box }) {
   const cx = b.x + b.w / 2;
-  const cy = b.y + 92;
+  const cy = b.y + 104;
   return (
     <g>
-      <ellipse cx={cx} cy={cy} rx={124} ry={50} className="fp-table" />
-      <ellipse cx={cx} cy={cy} rx={96} ry={34} className="fp-table-inner" />
+      <ellipse cx={cx} cy={cy} rx={128} ry={52} className="fp-table" />
+      <ellipse cx={cx} cy={cy} rx={100} ry={36} className="fp-table-inner" />
       {[-1, 1].map((s) => (
         <g key={s}>
           <rect x={cx + s * 26 - 11} y={cy - 11} width={22} height={22} rx={3} className="fp-die" />
@@ -154,14 +164,14 @@ function BlackjackDecor({ b }: { b: Box }) {
   return (
     <g>
       {[0, 1, 2].map((i) => {
-        const cx = b.x + 56 + i * 94;
-        const cy = b.y + 82;
+        const cx = b.x + 70 + i * 100;
+        const cy = b.y + 92;
         return (
           <g key={i}>
-            <ellipse cx={cx} cy={cy} rx={46} ry={30} className="fp-table" />
+            <ellipse cx={cx} cy={cy} rx={48} ry={31} className="fp-table" />
             <rect x={cx - 16} y={cy - 22} width={12} height={17} rx={1} className="fp-card" transform={`rotate(-9 ${cx - 10} ${cy - 14})`} />
             <rect x={cx - 2} y={cy - 24} width={12} height={17} rx={1} className="fp-card" transform={`rotate(7 ${cx + 4} ${cy - 16})`} />
-            <path d={`M ${cx - 46} ${cy + 30} A 46 30 0 0 0 ${cx + 46} ${cy + 30}`} className="fp-table-inner" fill="none" />
+            <path d={`M ${cx - 48} ${cy + 31} A 48 31 0 0 0 ${cx + 48} ${cy + 31}`} className="fp-table-inner" fill="none" />
           </g>
         );
       })}
@@ -171,11 +181,11 @@ function BlackjackDecor({ b }: { b: Box }) {
 
 function BaccaratDecor({ b }: { b: Box }) {
   const cx = b.x + b.w / 2;
-  const cy = b.y + 84;
+  const cy = b.y + 92;
   return (
     <g>
-      <ellipse cx={cx} cy={cy} rx={116} ry={52} className="fp-table" />
-      <ellipse cx={cx} cy={cy} rx={88} ry={36} className="fp-table-inner" />
+      <ellipse cx={cx} cy={cy} rx={118} ry={52} className="fp-table" />
+      <ellipse cx={cx} cy={cy} rx={90} ry={36} className="fp-table-inner" />
       <rect x={cx - 30} y={cy - 12} width={16} height={23} rx={1} className="fp-card" transform={`rotate(-8 ${cx - 22} ${cy})`} />
       <rect x={cx - 8} y={cy - 14} width={16} height={23} rx={1} className="fp-card" />
       <rect x={cx + 14} y={cy - 12} width={16} height={23} rx={1} className="fp-card" transform={`rotate(8 ${cx + 22} ${cy})`} />
@@ -187,13 +197,13 @@ function PokerDecor({ b }: { b: Box }) {
   return (
     <g>
       {[0, 1].map((i) => {
-        const cx = b.x + 118 + i * 160;
-        const cy = b.y + 84;
+        const cx = b.x + 120 + i * 180;
+        const cy = b.y + 92;
         return (
           <g key={i}>
-            <ellipse cx={cx} cy={cy} rx={66} ry={38} className="fp-table" />
-            <ellipse cx={cx} cy={cy} rx={44} ry={24} className="fp-table-inner" />
-            {[-24, -8, 8, 24].map((dx, j) => (
+            <ellipse cx={cx} cy={cy} rx={68} ry={38} className="fp-table" />
+            <ellipse cx={cx} cy={cy} rx={46} ry={24} className="fp-table-inner" />
+            {[-26, -9, 9, 26].map((dx, j) => (
               <rect
                 key={j}
                 x={cx + dx - 5}
@@ -215,15 +225,15 @@ function PokerDecor({ b }: { b: Box }) {
 function VideoPokerDecor({ b }: { b: Box }) {
   return (
     <g>
-      {Array.from({ length: 7 }, (_, i) => (
+      {Array.from({ length: 9 }, (_, i) => (
         <g key={i}>
-          <rect x={b.x + 26 + i * 68} y={b.y + 34} width={44} height={28} rx={1} className="fp-object" />
-          <rect x={b.x + 32 + i * 68} y={b.y + 40} width={32} height={16} rx={1} className="fp-object-detail" />
+          <rect x={b.x + 26 + i * 72} y={b.y + 40} width={46} height={28} rx={1} className="fp-object" />
+          <rect x={b.x + 32 + i * 72} y={b.y + 46} width={34} height={16} rx={1} className="fp-object-detail" />
         </g>
       ))}
-      <rect x={b.x + 26} y={b.y + 116} width={b.w - 52} height={10} className="fp-counter" />
+      <rect x={b.x + 26} y={b.y + 122} width={b.w - 52} height={10} className="fp-counter" />
       {Array.from({ length: 9 }, (_, i) => (
-        <circle key={i} cx={b.x + 46 + i * 60} cy={b.y + 140} r={7} className="fp-stool" />
+        <circle key={i} cx={b.x + 52 + i * 76} cy={b.y + 152} r={7} className="fp-stool" />
       ))}
     </g>
   );
@@ -231,22 +241,26 @@ function VideoPokerDecor({ b }: { b: Box }) {
 
 function KenoDecor({ b }: { b: Box }) {
   const cx = b.x + b.w / 2;
-  const cy = b.y + 86;
+  const cy = b.y + 104;
   return (
     <g>
-      <circle cx={cx} cy={cy} r={62} className="fp-table" />
-      <circle cx={cx} cy={cy} r={44} className="fp-table-inner" />
+      <circle cx={cx} cy={cy} r={72} className="fp-table" />
+      <circle cx={cx} cy={cy} r={50} className="fp-table-inner" />
       {Array.from({ length: 20 }, (_, i) => {
         const a = (i / 20) * Math.PI * 2 - Math.PI / 2;
         return (
           <circle
             key={i}
-            cx={cx + Math.cos(a) * 53}
-            cy={cy + Math.sin(a) * 53}
-            r={2.2}
+            cx={cx + Math.cos(a) * 61}
+            cy={cy + Math.sin(a) * 61}
+            r={2.4}
             className={i % 4 === 0 ? "fp-object-dot-lit" : "fp-object-dot"}
           />
         );
+      })}
+      {Array.from({ length: 12 }, (_, i) => {
+        const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+        return <circle key={`s${i}`} cx={cx + Math.cos(a) * 94} cy={cy + Math.sin(a) * 94} r={6} className="fp-stool" />;
       })}
     </g>
   );
@@ -275,22 +289,55 @@ function Decor({ id, b }: { id: string; b: Box }) {
   }
 }
 
+function Presence({ b, people, table }: { b: Box; people: RoomPresence["members"]; table?: string }) {
+  const shown = people.slice(0, 4);
+  const extra = people.length - shown.length;
+  const width = shown.length * 17 + (extra > 0 ? 17 : 0);
+  const startX = b.x + b.w - 16 - width + 8;
+  const names = people.map((p) => (p.mine ? `${p.name} (you)` : p.name)).join(", ");
+  return (
+    <g className="fp-presence">
+      <title>{`${names}${table ? ` · table ${table}` : ""}`}</title>
+      {table && (
+        <text x={startX - 10} y={b.y + 26} textAnchor="end" className="fp-presence-table">
+          T·{table}
+        </text>
+      )}
+      {shown.map((p, i) => (
+        <g key={i}>
+          <circle cx={startX + i * 17} cy={b.y + 21} r={8.5} className="fp-presence-dot" />
+          <text x={startX + i * 17} y={b.y + 24} textAnchor="middle" className="fp-presence-initial">
+            {(p.name || "?").slice(0, 1).toUpperCase()}
+          </text>
+        </g>
+      ))}
+      {extra > 0 && (
+        <text x={startX + shown.length * 17} y={b.y + 24} textAnchor="middle" className="fp-presence-more">
+          +{extra}
+        </text>
+      )}
+    </g>
+  );
+}
+
 export function FloorPlan({
   active,
   onPick,
-  tables
+  tables,
+  presence
 }: {
   active: string | null;
   onPick: (id: string) => void;
   tables?: Record<string, number>;
+  presence?: Record<string, RoomPresence>;
 }) {
   return (
     <svg className="floorplan" viewBox="0 0 1200 780" role="group" aria-label="Casino floor plan">
       <defs>
-        <radialGradient id="fpFelt" cx="50%" cy="45%" r="70%">
+        <radialGradient id="fpFelt" cx="50%" cy="42%" r="74%">
           <stop offset="0%" stopColor="#11503c" />
-          <stop offset="62%" stopColor="#0a3427" />
-          <stop offset="100%" stopColor="#061d15" />
+          <stop offset="58%" stopColor="#0b3a2b" />
+          <stop offset="100%" stopColor="#061f17" />
         </radialGradient>
         <linearGradient id="fpCarpet" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#0b0d0e" />
@@ -299,18 +346,23 @@ export function FloorPlan({
       </defs>
 
       <rect x="0" y="0" width="1200" height="780" fill="url(#fpCarpet)" />
-      <rect x="22" y="24" width="1156" height="712" className="fp-wall" />
+      <rect x="22" y="24" width="1156" height="712" fill="url(#fpFelt)" />
+      <rect x="30" y="32" width="1140" height="696" className="fp-inlay" />
 
-      {[410, 742].map((x) => (
-        <line key={x} x1={x} y1="36" x2={x} y2="724" className="fp-aisle" />
+      {COLUMNS.map((x) => (
+        <line key={`c${x}`} x1={x} y1="24" x2={x} y2="736" className="fp-divide" />
       ))}
-      {[266, 492].map((y) => (
-        <line key={y} x1="36" y1={y} x2="1164" y2={y} className="fp-aisle" />
+      {ROWS.map((y) => (
+        <line key={`r${y}`} x1="22" y1={y} x2="1178" y2={y} className="fp-divide" />
       ))}
+      {COLUMNS.map((x) =>
+        ROWS.map((y) => <circle key={`${x}-${y}`} cx={x} cy={y} r={3} className="fp-stud" />)
+      )}
 
       {ROOMS.map((room) => {
         const b = BOX[room.id];
         const count = tables?.[room.id] ?? 0;
+        const people = presence?.[room.id]?.members ?? [];
         return (
           <g
             key={room.id}
@@ -327,8 +379,7 @@ export function FloorPlan({
             aria-label={`${room.name} — ${room.note}`}
           >
             <rect x={b.x} y={b.y} width={b.w} height={b.h} className="fp-hit" />
-            <rect x={b.x} y={b.y} width={b.w} height={b.h} className="fp-room-felt" fill="url(#fpFelt)" />
-            <rect x={b.x + 10} y={b.y + 10} width={b.w - 20} height={b.h - 20} className="fp-inlay" />
+            <rect x={b.x + 4} y={b.y + 4} width={b.w - 8} height={b.h - 8} className="fp-zone" />
             <Decor id={room.id} b={b} />
 
             <text x={b.x + 20} y={b.y + b.h - 47} className="fp-numeral">
@@ -343,18 +394,20 @@ export function FloorPlan({
 
             {count > 0 && (
               <g>
-                <circle cx={b.x + b.w - 26} cy={b.y + 26} r={4} className="fp-live-dot" />
-                <text x={b.x + b.w - 36} y={b.y + 30} textAnchor="end" className="fp-live-count">
+                <circle cx={b.x + 23} cy={b.y + 21} r={3} className="fp-live-dot" />
+                <text x={b.x + 32} y={b.y + 24} className="fp-live-count">
                   {count} {count === 1 ? "table" : "tables"}
                 </text>
               </g>
             )}
+
+            {people.length > 0 && <Presence b={b} people={people} table={presence?.[room.id]?.table} />}
           </g>
         );
       })}
 
       <text x="600" y="760" textAnchor="middle" className="fp-caption">
-        PLAN OF THE FLOOR · 1:200 · SELECT A ROOM
+        PLAN OF THE FLOOR · 1:200 · SELECT AN AREA
       </text>
     </svg>
   );

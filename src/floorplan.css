@@ -1,0 +1,15 @@
+/* ——— one continuous floor ——— */
+.fp-wall { fill: none; stroke: rgba(185, 146, 74, 0.34); stroke-width: 1.4; }
+.fp-inlay { fill: none; stroke: rgba(185, 146, 74, 0.14); }
+.fp-divide { stroke: rgba(185, 146, 74, 0.22); stroke-width: 1; }
+.fp-stud { fill: rgba(226, 200, 148, 0.5); }
+.fp-zone { fill: transparent; stroke: transparent; stroke-width: 1; transition: fill 0.2s ease, stroke 0.2s ease; }
+.fp-room:hover .fp-zone { fill: rgba(226, 200, 148, 0.045); }
+.fp-room.is-active .fp-zone { fill: rgba(226, 200, 148, 0.055); stroke: rgba(226, 200, 148, 0.5); }
+.fp-room:focus-visible .fp-zone { stroke: var(--brass-light); stroke-dasharray: 4 3; }
+
+/* ——— where the party is ——— */
+.fp-presence-dot { fill: var(--brass); stroke: #071a13; stroke-width: 1.4; }
+.fp-presence-initial { font-family: var(--sans); font-size: 8px; font-weight: 600; fill: #14110a; }
+.fp-presence-more { font-family: var(--sans); font-size: 7.5px; fill: var(--brass-light); }
+.fp-presence-table { font-family: var(--sans); font-size: 7.5px; letter-spacing: 0.16em; fill: var(--brass-light); }

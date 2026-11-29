@@ -44,6 +44,8 @@ export async function blackjackPlay(db: Db, me: any, t: any, type: string): Prom
     const { total } = handTotal(hand.cards);
     if (total > 21) {
       hand.live = false;
+      hand.outcome = "bust";
+      hand.prize = 0;
       await saveTable(db, { ...t, state });
       return { result: { player: hand.cards, dealer: state.dealer, outcome: "bust", total } };
     }
@@ -83,6 +85,8 @@ export async function finishBlackjack(db: Db, t: any, state: any, playerId: stri
     outcome = "lose";
   }
   hand.live = false;
+  hand.outcome = outcome;
+  hand.prize = prize;
   if (prize > 0) await giveChips(db, playerId, prize, "blackjack", `blackjack ${outcome} +${prize}`);
   await saveTable(db, { ...t, state });
   return { result: { player: hand.cards, dealer, outcome, prize, pTotal: pt, dTotal: dt } };

@@ -53,7 +53,9 @@ export async function sit(db: Db, tableId: string, playerId: string, seat: numbe
   const { rows: t } = await db.query(`SELECT * FROM public.casino_sim_tables WHERE id=$1`, [tableId]);
   if (!t[0]) throw new Error("That table is gone.");
   if (seat < 0 || seat >= t[0].seats) throw new Error("That seat does not exist.");
-  await db.query(`UPDATE public.casino_sim_table_seats SET player_id=NULL WHERE player_id=$1 AND table_id=$2`, [playerId, tableId]);
+  // One player, one seat: free any seat they held at another table so the
+  // floor never shows a friend in two rooms at once.
+  await db.query(`UPDATE public.casino_sim_table_seats SET player_id=NULL WHERE player_id=$1`, [playerId]);
   const { rows: taken } = await db.query(`SELECT player_id FROM public.casino_sim_table_seats WHERE table_id=$1 AND seat=$2`, [
     tableId,
     seat

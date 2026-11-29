@@ -13,10 +13,11 @@ import {
   setToken,
   sitAt,
   type GameState,
+  type PartyMember,
   type SharedTable
 } from "./api";
 import { readLunemoCallback, startLunemoSignIn } from "./lunemo";
-import { FloorPlan, ROOMS, type Room } from "./floorplan";
+import { FloorPlan, ROOMS, type Room, type RoomPresence } from "./floorplan";
 
 type Member = NonNullable<GameState["party"]>["members"][number];
 type Party = NonNullable<GameState["party"]>;
@@ -111,13 +112,15 @@ function FloorSection({
   onSelect,
   signedIn,
   onEnter,
-  counts
+  counts,
+  presence
 }: {
   selected: string;
   onSelect: (id: string) => void;
   signedIn: boolean;
   onEnter: () => void;
   counts?: Record<string, number>;
+  presence?: Record<string, RoomPresence>;
 }) {
   const room = roomById(selected);
   return (
@@ -129,7 +132,7 @@ function FloorSection({
         </div>
         <p className="muted">Eight rooms, one roof. Select a room on the plan; the brass line marks your table.</p>
       </div>
-      <FloorPlan active={room.id} onPick={onSelect} tables={counts} />
+      <FloorPlan active={room.id} onPick={onSelect} tables={counts} presence={presence} />
       <div className="floor-list">
         {ROOMS.map((r) => (
           <button key={r.id} className={r.id === room.id ? "is-active" : ""} onClick={() => onSelect(r.id)}>
@@ -496,7 +499,9 @@ function BlackjackView({ table, meId, refresh }: { table: SharedTable; meId: str
           <div key={pid} style={{ marginBottom: 16 }}>
             <div className="spread" style={{ marginBottom: 8 }}>
               <strong style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 400 }}>{h.name}</strong>
-              <span className="fine">bet {h.bet}</span>
+              <span className="fine">
+                {h.live ? `bet ${h.bet}` : h.outcome ? `${h.outcome} · ${h.prize > 0 ? `+${h.prize}` : `−${h.bet}`}` : `bet ${h.bet}`}
+              </span>
             </div>
             <div className="cards">
               {h.cards.map((c: string, i: number) => (
@@ -865,6 +870,22 @@ export default function App() {
     for (const t of tables) c[t.game] = (c[t.game] || 0) + 1;
     return c;
   }, [tables]);
+  const presence = useMemo(() => {
+    const out: Record<string, RoomPresence> = {};
+    const seen = new Set<string>();
+    for (const t of tables) {
+      const code = t.id.slice(0, 4).toUpperCase();
+      for (const s of t.seats) {
+        const p = s.player;
+        if (!p || seen.has(p.id)) continue;
+        seen.add(p.id);
+        const entry = out[t.game] ?? (out[t.game] = { table: code, members: [] });
+        if (entry.table !== code) entry.table = undefined;
+        entry.members.push({ name: p.name, mine: p.id === me?.id });
+      }
+    }
+    return out;
+  }, [tables, me?.id]);
 
   const wrap = async (fn: () => Promise<any>) => {
     setBusy(true);
@@ -1073,6 +1094,11 @@ export default function App() {
                     </h4>
                     <p className="muted">
                       {t.seats.filter((s) => s.player).length} of {t.seats.length} seats taken
+                      {t.seats.some((s) => s.player)
+                        ? ` · ${(t.seats.map((s) => s.player).filter(Boolean) as PartyMember[])
+                            .map((p) => (p.id === me.id ? "you" : p.name.split(" ")[0]))
+                            .join(", ")}`
+                        : ""}
                       {t.partyId === (state?.party?.id ?? "") ? " · your party" : ""}
                     </p>
                   </div>
@@ -1111,6 +1137,7 @@ export default function App() {
               signedIn
               onEnter={() => openRoom(selected)}
               counts={counts}
+              presence={presence}
             />
             <aside className="rail">
               <PartyPanel
