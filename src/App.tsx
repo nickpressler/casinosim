@@ -175,7 +175,7 @@ function TableLayout({ table, meId, onSit }: { table: SharedTable; meId: string;
       : "Place your bets";
   return (
     <svg viewBox="-28 -34 456 288" className="table-svg" role="img" aria-label={`${table.game} table layout`}>
-      <text x={cx} y={26} textAnchor="middle" className="felt-label">
+      <text x={cx} y={-12} textAnchor="middle" className="felt-label">
         {table.game} · round {table.round}
       </text>
       <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill="none" stroke="rgba(226,200,148,0.6)" strokeWidth={1.4} />
@@ -802,17 +802,20 @@ function ActivityPanel({ ledger }: { ledger: GameState["ledger"] }) {
         <span className="eyebrow">Tonight</span>
       </div>
       <div className="ledger">
-        {ledger.map((l) => (
-          <div key={l.id}>
-            <span>
-              <b>{l.game}</b> · {l.note}
-            </span>
-            <span className={l.delta > 0 ? "up" : "down"}>
-              {l.delta > 0 ? "+" : ""}
-              {l.delta}
-            </span>
-          </div>
-        ))}
+        {ledger.map((l) => {
+          const note = l.note.toLowerCase().startsWith(l.game.toLowerCase()) ? l.note.slice(l.game.length).trim() : l.note;
+          return (
+            <div key={l.id}>
+              <span>
+                <b>{l.game}</b> · {note}
+              </span>
+              <span className={l.delta > 0 ? "up" : "down"}>
+                {l.delta > 0 ? "+" : ""}
+                {l.delta}
+              </span>
+            </div>
+          );
+        })}
         {!ledger.length && <span className="muted">The book is clean. Nothing played yet.</span>}
       </div>
     </section>
@@ -1060,7 +1063,9 @@ export default function App() {
             </div>
 
             <div className="table-lines">
-              {roomTables.map((t) => (
+              {roomTables.map((t) => {
+                const mine = t.seats.find((s) => s.player?.id === me.id);
+                return (
                 <div className="table-line" key={t.id}>
                   <div>
                     <h4>
@@ -1081,15 +1086,16 @@ export default function App() {
                     className="btn ghost small"
                     onClick={() =>
                       wrap(async () => {
-                        await sitAt(t.id, t.seats.find((s) => !s.player)?.seat ?? 0);
+                        if (!mine) await sitAt(t.id, t.seats.find((s) => !s.player)?.seat ?? 0);
                         setTableId(t.id);
                       })
                     }
                   >
-                    Take a seat
+                    {mine ? "Enter table" : "Take a seat"}
                   </button>
                 </div>
-              ))}
+                );
+              })}
               {!roomTables.length && (
                 <p className="muted" style={{ padding: "24px 0" }}>
                   No {roomById(room).name.toLowerCase()} table open yet. Set one for the party.
