@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  act,
   authenticateLunemo,
   createParty,
   fetchState,
@@ -19,6 +18,7 @@ import {
 import { readLunemoCallback, startLunemoSignIn } from "./lunemo";
 import { FloorPlan, ROOMS, type Room, type RoomPresence } from "./floorplan";
 import { AnimatedNumber, Celebration, type Win } from "./flair";
+import { GameStage } from "./games";
 
 type Member = NonNullable<GameState["party"]>["members"][number];
 type Party = NonNullable<GameState["party"]>;
@@ -128,6 +128,8 @@ function FloorSection({
 }) {
   const room = roomById(selected);
   const here = presence?.[room.id];
+  const found = here && here.members.length ? null : Object.entries(presence || {}).find(([, v]) => v.members.length > 0);
+  const where = here && here.members.length ? { room, data: here } : found ? { room: roomById(found[0]), data: found[1] } : null;
   return (
     <section>
       <div className="section-head">
@@ -153,19 +155,20 @@ function FloorSection({
           </span>
           <h3>{room.name}</h3>
           <p className="muted">{room.blurb}</p>
-          {here && here.members.length > 0 && (
+          {where && (
             <p className="party-here">
               <span className="party-here-dot" />
               <span>
-                Your party{here.members.length > 1 ? " are" : " is"}{" "}
-                {here.table ? (
+                Your party is{" "}
+                {where.data.table ? (
                   <>
-                    at table <b>{here.table}</b>
+                    at table <b>{where.data.table}</b>
                   </>
                 ) : (
                   "in this room"
-                )}{" "}
-                · {here.members.map((m) => (m.mine ? "you" : m.name.split(" ")[0])).join(", ")}
+                )}
+                {where.room.id !== room.id ? ` · ${where.room.name}` : ""}{" "}
+                · {where.data.members.map((m) => (m.mine ? "you" : m.name.split(" ")[0])).join(", ")}
               </span>
             </p>
           )}
@@ -340,541 +343,13 @@ function TableLayout({ table, meId, onSit }: { table: SharedTable; meId: string;
             <text x={x} y={y + 5} textAnchor="middle" fontSize={12} fontWeight={600} fill={s.player ? "#14110a" : "#f3eee4"}>
               {s.player ? (s.player.name || "?").slice(0, 1).toUpperCase() : i + 1}
             </text>
-            <text x={x} y={y + 36} textAnchor="middle" className="tbl-seat-name" fill={isFriend ? "#e2c894" : undefined}>
+            <text x={x} y={y < cy - 30 ? y - 26 : y + 36} textAnchor="middle" className="tbl-seat-name" fill={isFriend ? "#e2c894" : undefined}>
               {s.player ? (isMe ? "you" : s.player.name.split(" ")[0]) : `seat ${i + 1}`}
             </text>
           </g>
         );
       })}
     </svg>
-  );
-}
-
-/* ——— game pieces ——— */
-
-function BetChips({ onPick }: { value: number; onPick: (n: number) => void }) {
-  return (
-    <div className="chips">
-      {[5, 25, 100, 500].map((n) => (
-        <button key={n} className={`chip c${n}`} onClick={() => onPick(n)} title={`${n} chips`}>
-          {n}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function Card({ c }: { c: string; red?: boolean }) {
-  if (c === "🂠") return <div className="pcard down">✦</div>;
-  const isRed = c.includes("♥") || c.includes("♦");
-  return <div className={`pcard ${isRed ? "red" : ""}`}>{c}</div>;
-}
-
-function SlotsView({ table, refresh }: { table: SharedTable; refresh: () => void }) {
-  const [bet, setBet] = useState(25);
-  const [spinning, setSpinning] = useState(false);
-  const spins = table.state?.spins || {};
-  const spin = async () => {
-    setSpinning(true);
-    try {
-      await act("spin", { tableId: table.id, bet });
-      await refresh();
-    } catch (e: any) {
-      alert(e.message);
-    } finally {
-      setSpinning(false);
-    }
-  };
-  return (
-    <div className="game-grid">
-      <section className="panel">
-        <h3>Your machine</h3>
-        <p className="hint">Stake per spin · 5 to 500</p>
-        <BetChips value={bet} onPick={setBet} />
-        <div style={{ height: 18 }} />
-        <button className="btn" onClick={spin} disabled={spinning}>
-          {spinning ? "Spinning…" : `Spin · ${bet}`}
-        </button>
-      </section>
-      <section className="panel">
-        <h3>Machines at this table</h3>
-        <p className="hint">Every seated player's last spin, side by side.</p>
-        <div className="machines">
-          {table.seats
-            .filter((s) => s.player)
-            .map((s) => {
-              const last = spins[s.player!.id];
-              return (
-                <div className="machine" key={s.seat}>
-                  <div className="spread">
-                    <span className="who">{s.player!.name}</span>
-                    <span className="fine">Seat {s.seat + 1}</span>
-                  </div>
-                  <div className="reels" style={{ marginTop: 12 }}>
-                    {(last?.spin || ["🍒", "🍒", "🍒"]).map((sym: string, i: number) => (
-                      <div className="reel" key={i}>
-                        {sym}
-                      </div>
-                    ))}
-                  </div>
-                  <p className="fine" style={{ margin: "10px 0 0" }}>
-                    {last ? `Stake ${last.bet} · ${last.win > 0 ? `paid ${last.win}` : "no pay"}` : "No spin yet"}
-                  </p>
-                </div>
-              );
-            })}
-          {!table.seats.some((s) => s.player) && <p className="muted">Take a seat to open a machine.</p>}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function RouletteView({ table, refresh }: { table: SharedTable; refresh: () => void }) {
-  const [amount, setAmount] = useState(25);
-  const [num, setNum] = useState(7);
-  const [spin, setSpin] = useState(0);
-  const doBet = async (kind: string) => {
-    try {
-      await act("bet", { tableId: table.id, kind, amount, number: num });
-      await refresh();
-    } catch (e: any) {
-      alert(e.message);
-    }
-  };
-  const doSpin = async () => {
-    try {
-      const r: any = await act("spin", { tableId: table.id });
-      setSpin((s) => s + 720 + (r?.result?.number ?? 0) * 9.7);
-      await refresh();
-    } catch (e: any) {
-      alert(e.message);
-    }
-  };
-  const bets: [string, string][] = [
-    ["straight", `№ ${num} · 35:1`],
-    ["red", "Red · 1:1"],
-    ["black", "Black · 1:1"],
-    ["even", "Even"],
-    ["odd", "Odd"],
-    ["low", "1–18"],
-    ["high", "19–36"],
-    ["dozen1", "First 12"],
-    ["dozen2", "Second 12"]
-  ];
-  return (
-    <div className="game-grid">
-      <section className="panel" style={{ textAlign: "center" }}>
-        <h3>European wheel</h3>
-        <p className="hint">One wheel, one spin, the whole room.</p>
-        <div className="wheel" style={{ transform: `rotate(${spin}deg)` }}>
-          <div className="wheel-center">{table.state?.number ?? "—"}</div>
-        </div>
-        <p className="fine" style={{ marginBottom: 16 }}>
-          Last · {table.state?.history?.slice(0, 6).join(" · ") || "—"}
-        </p>
-        <button className="btn" onClick={doSpin}>
-          Spin the wheel
-        </button>
-      </section>
-      <section className="panel">
-        <h3>
-          Bets this round <span className="fine">({table.bets.length})</span>
-        </h3>
-        <div className="row" style={{ marginBottom: 16 }}>
-          <BetChips value={amount} onPick={setAmount} />
-          <input
-            type="number"
-            min={0}
-            max={36}
-            value={num}
-            onChange={(e) => setNum(Number(e.target.value))}
-            style={{ width: 88 }}
-            title="Straight-up number"
-          />
-        </div>
-        <div className="bets">
-          {bets.map(([k, label]) => (
-            <button key={k} className={`bet ${k}`} onClick={() => doBet(k)}>
-              {label}
-            </button>
-          ))}
-        </div>
-        <div style={{ height: 16 }} />
-        <div className="bet-list">
-          {table.bets.map((b, i) => (
-            <div key={i}>
-              <strong>{b.playerName}</strong>
-              <span>
-                {b.kind} · {b.amount}
-              </span>
-            </div>
-          ))}
-          {!table.bets.length && <span className="muted">No bets on the felt yet.</span>}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function CrapsView({ table, refresh }: { table: SharedTable; refresh: () => void }) {
-  const [amount, setAmount] = useState(25);
-  const roll = async () => {
-    try {
-      await act("roll", { tableId: table.id });
-      await refresh();
-    } catch (e: any) {
-      alert(e.message);
-    }
-  };
-  const bet = async () => {
-    try {
-      await act("bet", { tableId: table.id, kind: "pass", amount });
-      await refresh();
-    } catch (e: any) {
-      alert(e.message);
-    }
-  };
-  const [d1, d2] = table.state?.dice || [1, 6];
-  const faces = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
-  return (
-    <div className="game-grid">
-      <section className="panel" style={{ textAlign: "center" }}>
-        <h3>Come-out roll</h3>
-        <p className="hint">{table.state?.point ? `Point is ${table.state.point}` : "The table is waiting on a point."}</p>
-        <div className="dice">
-          {faces[d1 - 1]} {faces[d2 - 1]}
-        </div>
-        <p className="fine" style={{ margin: "16px 0" }}>
-          {table.state?.history?.slice(0, 4).join(" · ") || "No rolls yet"}
-        </p>
-        <div className="chips" style={{ justifyContent: "center", marginBottom: 16 }}>
-          <BetChips value={amount} onPick={setAmount} />
-        </div>
-        <div className="row" style={{ justifyContent: "center" }}>
-          <button className="btn ghost" onClick={bet}>
-            Pass line · {amount}
-          </button>
-          <button className="btn" onClick={roll}>
-            Roll the dice
-          </button>
-        </div>
-      </section>
-      <section className="panel">
-        <h3>
-          On the line <span className="fine">({table.bets.length})</span>
-        </h3>
-        <div className="bet-list">
-          {table.bets.map((b, i) => (
-            <div key={i}>
-              <strong>{b.playerName}</strong>
-              <span>
-                {b.kind} · {b.amount}
-              </span>
-            </div>
-          ))}
-          {!table.bets.length && <span className="muted">Nobody on the line yet.</span>}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function BlackjackView({ table, meId, refresh }: { table: SharedTable; meId: string; refresh: () => void }) {
-  const [amount, setAmount] = useState(50);
-  const hands = table.state?.hands || {};
-  const mine = hands[meId];
-  const phase = table.state?.phase;
-  const hideHole = phase === "player";
-  const waiting = !!mine && !mine.live && phase === "player";
-  const call = async (type: string, extra: any = {}) => {
-    try {
-      await act(type, { tableId: table.id, ...extra });
-      await refresh();
-    } catch (e: any) {
-      alert(e.message);
-    }
-  };
-  return (
-    <div className="game-grid">
-      <section className="panel">
-        <h3>Dealer</h3>
-        <p className="hint">One shoe, every seat.</p>
-        <div className="cards">
-          {(table.state?.dealer || ["🂠", "🂠"]).map((c: string, i: number) => (
-            <Card key={i} c={hideHole && i === 1 ? "🂠" : c} />
-          ))}
-        </div>
-        <div style={{ height: 18 }} />
-        {waiting ? (
-          <p className="muted">The shoe is open until every hand at this table is finished.</p>
-        ) : !mine?.live ? (
-          <>
-            <BetChips value={amount} onPick={setAmount} />
-            <div style={{ height: 16 }} />
-            <button className="btn" onClick={() => call("bet", { amount })}>
-              Deal · {amount}
-            </button>
-          </>
-        ) : (
-          <div className="row">
-            <button className="btn" onClick={() => call("hit")}>
-              Hit
-            </button>
-            <button className="btn ghost" onClick={() => call("stand")}>
-              Stand
-            </button>
-            <button className="btn ghost" onClick={() => call("double")}>
-              Double
-            </button>
-          </div>
-        )}
-        {mine && !mine.live && mine.outcome && (
-          <p className="fine" style={{ marginTop: 14, color: mine.prize > 0 ? "var(--brass-light)" : "#c98a8a" }}>
-            {mine.outcome} · {mine.prize > 0 ? `paid ${mine.prize}` : `lost ${mine.bet}`}
-          </p>
-        )}
-      </section>
-      <section className="panel">
-        <h3>Seats at this table</h3>
-        <p className="hint">Your cards stay your own; the dealer belongs to everyone.</p>
-        {Object.entries<any>(hands).map(([pid, h]) => (
-          <div key={pid} style={{ marginBottom: 16 }}>
-            <div className="spread" style={{ marginBottom: 8 }}>
-              <strong style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 400 }}>{h.name}</strong>
-              <span className="fine">
-                {h.live ? `bet ${h.bet}` : h.outcome ? `${h.outcome} · ${h.prize > 0 ? `+${h.prize}` : `−${h.bet}`}` : `bet ${h.bet}`}
-              </span>
-            </div>
-            <div className="cards">
-              {h.cards.map((c: string, i: number) => (
-                <Card key={i} c={c} />
-              ))}
-            </div>
-          </div>
-        ))}
-        {!Object.keys(hands).length && <p className="muted">No hands yet. Deal in and your party sees your cards.</p>}
-      </section>
-    </div>
-  );
-}
-
-function PokerView({ table, meId, refresh }: { table: SharedTable; meId: string; refresh: () => void }) {
-  const [amount, setAmount] = useState(50);
-  const hands = table.state?.hands || {};
-  const community: string[] = table.state?.community || [];
-  const mine = hands[meId];
-  const call = async (type: string, extra: any = {}) => {
-    try {
-      const r: any = await act(type, { tableId: table.id, ...extra });
-      await refresh();
-      if (r?.result?.winners) alert(`Pot ${r.result.pot} → ${r.result.winners.map((w: any) => `${w.name} (${w.hand})`).join(", ")}`);
-    } catch (e: any) {
-      alert(e.message);
-    }
-  };
-  return (
-    <div className="game-grid">
-      <section className="panel">
-        <h3>The board</h3>
-        <p className="hint">Community cards belong to the table.</p>
-        <div className="cards">
-          {community.length ? community.map((c, i) => <Card key={i} c={c} />) : <span className="muted">No flop yet — ante to deal the board.</span>}
-        </div>
-        <div style={{ height: 18 }} />
-        <BetChips value={amount} onPick={setAmount} />
-        <div className="row" style={{ marginTop: 16 }}>
-          <button className="btn" onClick={() => call("ante", { amount })}>
-            Ante · {amount}
-          </button>
-          <button className="btn ghost" onClick={() => call("showdown")}>
-            Showdown
-          </button>
-        </div>
-        {table.state?.lastWinner && (
-          <p className="muted" style={{ marginTop: 16 }}>
-            Last: {table.state.lastWinner.map((w: any) => `${w.name} — ${w.hand}`).join(" · ")}
-          </p>
-        )}
-      </section>
-      <section className="panel">
-        <h3>Hands at the table</h3>
-        <p className="hint">Hole cards stay face down until showdown.</p>
-        {Object.entries<any>(hands).map(([pid, h]) => (
-          <div key={pid} style={{ marginBottom: 16 }}>
-            <div className="spread" style={{ marginBottom: 8 }}>
-              <strong style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 400 }}>{h.name}</strong>
-              <span className="fine">ante {h.bet}</span>
-            </div>
-            <div className="cards">
-              {h.cards.map((c: string, i: number) => (
-                <Card key={i} c={pid === meId ? c : "🂠"} />
-              ))}
-            </div>
-          </div>
-        ))}
-        {!Object.keys(hands).length && <p className="muted">Nobody in yet.</p>}
-        {mine && <p className="fine">Your hand · {mine.cards.join(" ")}</p>}
-      </section>
-    </div>
-  );
-}
-
-function BaccaratView({ table, refresh }: { table: SharedTable; refresh: () => void }) {
-  const [amount, setAmount] = useState(50);
-  const [side, setSide] = useState("player");
-  const deal = async () => {
-    try {
-      const r: any = await act("deal", { tableId: table.id, amount, side });
-      await refresh();
-      if (r?.result) alert(`${r.result.winner} wins · prize ${r.result.prize}`);
-    } catch (e: any) {
-      alert(e.message);
-    }
-  };
-  return (
-    <div className="game-grid">
-      <section className="panel">
-        <h3>The shoe</h3>
-        <p className="hint">Take a side, then let the salon deal.</p>
-        <div className="row">
-          <select value={side} onChange={(e) => setSide(e.target.value)}>
-            <option value="player">Player · 1:1</option>
-            <option value="banker">Banker · 0.95:1</option>
-            <option value="tie">Tie · 8:1</option>
-          </select>
-          <BetChips value={amount} onPick={setAmount} />
-        </div>
-        <div style={{ height: 18 }} />
-        <button className="btn" onClick={deal}>
-          Deal · {amount}
-        </button>
-      </section>
-      <section className="panel">
-        <h3>Last hand {table.state?.winner ? `— ${table.state.winner}` : ""}</h3>
-        <p className="hint">Player</p>
-        <div className="cards">
-          {(table.state?.player || []).map((c: string, i: number) => (
-            <Card key={i} c={c} />
-          ))}
-        </div>
-        <div style={{ height: 16 }} />
-        <p className="hint">Banker</p>
-        <div className="cards">
-          {(table.state?.banker || []).map((c: string, i: number) => (
-            <Card key={i} c={c} />
-          ))}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function VideoPokerView({ table, meId, refresh }: { table: SharedTable; meId: string; refresh: () => void }) {
-  const [amount, setAmount] = useState(25);
-  const [hold, setHold] = useState<boolean[]>([false, false, false, false, false]);
-  const mine = table.state?.hands?.[meId];
-  const call = async (type: string, extra: any = {}) => {
-    try {
-      const r: any = await act(type, { tableId: table.id, ...extra });
-      await refresh();
-      if (r?.result?.label) alert(`${r.result.label} · prize ${r.result.prize ?? 0}`);
-    } catch (e: any) {
-      alert(e.message);
-    }
-  };
-  return (
-    <div className="game-stack">
-      <section className="panel">
-        <h3>Jacks or better</h3>
-        <p className="hint">Hold what you like, then draw once.</p>
-        {!mine ? (
-          <div className="row">
-            <BetChips value={amount} onPick={setAmount} />
-            <button className="btn" onClick={() => call("deal", { amount })}>
-              Deal · {amount}
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="cards">
-              {mine.cards.map((c: string, i: number) => (
-                <button
-                  key={i}
-                  className="card-hold"
-                  onClick={() => setHold((h) => h.map((v, j) => (j === i ? !v : v)))}
-                  style={{ background: "none", border: 0, padding: 0, cursor: "pointer", opacity: hold[i] ? 1 : 0.6 }}
-                >
-                  <Card c={c} />
-                  <span className="fine" style={{ display: "block", textAlign: "center", marginTop: 6 }}>
-                    {hold[i] ? "held" : "hold"}
-                  </span>
-                </button>
-              ))}
-            </div>
-            <div style={{ height: 18 }} />
-            <button className="btn" onClick={() => call("draw", { hold })}>
-              Draw
-            </button>
-          </>
-        )}
-      </section>
-    </div>
-  );
-}
-
-function KenoView({ table, refresh }: { table: SharedTable; refresh: () => void }) {
-  const [amount, setAmount] = useState(10);
-  const [picks, setPicks] = useState<number[]>([]);
-  const toggle = (n: number) =>
-    setPicks((p) => (p.includes(n) ? p.filter((x) => x !== n) : p.length >= 5 ? p : [...p, n]));
-  const play = async () => {
-    try {
-      await act("play", { tableId: table.id, amount, picks });
-      await refresh();
-    } catch (e: any) {
-      alert(e.message);
-    }
-  };
-  const draw: number[] = table.state?.draw || [];
-  return (
-    <div className="game-grid">
-      <section className="panel">
-        <h3>Pick five</h3>
-        <p className="hint">{picks.length} of 5 chosen · 20 numbers drawn</p>
-        <div className="numgrid">
-          {Array.from({ length: 40 }, (_, i) => i + 1).map((n) => (
-            <button key={n} className={picks.includes(n) ? "on" : ""} onClick={() => toggle(n)}>
-              {n}
-            </button>
-          ))}
-        </div>
-        <div style={{ height: 18 }} />
-        <div className="row">
-          <BetChips value={amount} onPick={setAmount} />
-          <button className="btn" onClick={play}>
-            Play · {amount}
-          </button>
-        </div>
-      </section>
-      <section className="panel">
-        <h3>Last draw</h3>
-        <p className="hint">The board is shared with your party.</p>
-        <p style={{ fontFamily: "var(--display)", fontSize: 24, letterSpacing: "0.06em", lineHeight: 1.5 }}>
-          {draw.length ? draw.join(" · ") : "No draw yet"}
-        </p>
-        <div className="bet-list" style={{ marginTop: 14 }}>
-          {Object.values<any>(table.state?.lastPicks || {}).map((e, i) => (
-            <div key={i}>
-              <strong>{e.name}</strong>
-              <span>
-                {e.picks.join(", ")} → {e.hits}/5 · +{e.prize}
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
-    </div>
   );
 }
 
@@ -1038,6 +513,7 @@ export default function App() {
     const before = prevChips.current;
     prevChips.current = chips;
     if (before === null || chips <= before) return;
+    if (/push/i.test(state?.ledger?.[0]?.note || "")) return;
     setWin({ id: Date.now(), amount: chips - before, game: state?.ledger?.[0]?.game || "the house" });
     const timer = setTimeout(() => setWin(null), 3200);
     return () => clearTimeout(timer);
@@ -1191,19 +667,7 @@ export default function App() {
               </p>
             </div>
             <div className="game-stack">
-              <TableLayout
-                table={activeTable}
-                meId={me.id}
-                onSit={(seat) => wrap(() => sitAt(activeTable.id, seat))}
-              />
-              {activeTable.game === "slots" && <SlotsView table={activeTable} refresh={refresh} />}
-              {activeTable.game === "roulette" && <RouletteView table={activeTable} refresh={refresh} />}
-              {activeTable.game === "craps" && <CrapsView table={activeTable} refresh={refresh} />}
-              {activeTable.game === "blackjack" && <BlackjackView table={activeTable} meId={me.id} refresh={refresh} />}
-              {activeTable.game === "poker" && <PokerView table={activeTable} meId={me.id} refresh={refresh} />}
-              {activeTable.game === "baccarat" && <BaccaratView table={activeTable} refresh={refresh} />}
-              {activeTable.game === "videopoker" && <VideoPokerView table={activeTable} meId={me.id} refresh={refresh} />}
-              {activeTable.game === "keno" && <KenoView table={activeTable} refresh={refresh} />}
+              <GameStage table={activeTable} meId={me.id} refresh={refresh} />
             </div>
           </>
         ) : room ? (
