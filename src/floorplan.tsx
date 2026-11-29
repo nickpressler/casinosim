@@ -97,9 +97,6 @@ const BOX: Record<string, Box> = {
   keno: { x: 742, y: 492, w: 436, h: 244 }
 };
 
-const COLUMNS = [410, 742];
-const ROWS = [266, 492];
-
 function SlotsDecor({ b }: { b: Box }) {
   const machines = [];
   for (let row = 0; row < 3; row++) {
@@ -410,14 +407,31 @@ export function FloorPlan({
   return (
     <svg className="floorplan" viewBox="0 0 1200 780" role="group" aria-label="Casino floor plan">
       <defs>
-        <pattern id="fpCarpetWeave" width="96" height="96" patternUnits="userSpaceOnUse">
-          <rect width="96" height="96" fill="#170f0d" />
-          <path d="M48 6 C60 20 60 30 48 44 C36 30 36 20 48 6 Z" fill="rgba(185,146,74,0.11)" />
-          <path d="M48 52 C60 66 60 76 48 90 C36 76 36 66 48 52 Z" fill="rgba(185,146,74,0.07)" />
-          <circle cx="48" cy="48" r="3" fill="rgba(226,200,148,0.24)" />
-          <path d="M0 48 h17 M79 48 h17" stroke="rgba(185,146,74,0.16)" strokeWidth="1" />
-          <path d="M6 6 l10 10 M90 6 l-10 10 M6 90 l10 -10 M90 90 l-10 -10" stroke="rgba(185,146,74,0.10)" strokeWidth="1" />
+                <pattern id="fpRoomCarpet" width="132" height="132" patternUnits="userSpaceOnUse">
+          <rect width="132" height="132" fill="#171239" />
+          <path d="M0 66 H132 M66 0 V132" stroke="rgba(226,200,148,0.10)" strokeWidth="1" />
+          <path d="M66 18 L102 66 L66 114 L30 66 Z" fill="none" stroke="rgba(185,146,74,0.22)" strokeWidth="1.2" />
+          <path d="M66 36 L88 66 L66 96 L44 66 Z" fill="rgba(185,146,74,0.12)" />
+          <circle cx="66" cy="66" r="5" fill="rgba(226,200,148,0.28)" />
+          <circle cx="12" cy="12" r="2" fill="rgba(226,200,148,0.18)" />
+          <circle cx="120" cy="12" r="2" fill="rgba(226,200,148,0.18)" />
+          <circle cx="12" cy="120" r="2" fill="rgba(226,200,148,0.18)" />
+          <circle cx="120" cy="120" r="2" fill="rgba(226,200,148,0.18)" />
         </pattern>
+        <pattern id="fpPathCarpet" width="88" height="48" patternUnits="userSpaceOnUse">
+          <rect width="88" height="48" fill="#4c1424" />
+          <rect x="3" y="3" width="82" height="42" fill="none" stroke="rgba(226,200,148,0.28)" strokeWidth="1" />
+          <path d="M44 8 L68 24 L44 40 L20 24 Z" fill="none" stroke="rgba(240,213,154,0.36)" strokeWidth="1.2" />
+          <circle cx="44" cy="24" r="3" fill="rgba(240,213,154,0.38)" />
+          <circle cx="10" cy="24" r="1.5" fill="rgba(240,213,154,0.25)" />
+          <circle cx="78" cy="24" r="1.5" fill="rgba(240,213,154,0.25)" />
+        </pattern>
+        <linearGradient id="fpWood" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#241408" />
+          <stop offset="38%" stopColor="#120903" />
+          <stop offset="62%" stopColor="#1d1107" />
+          <stop offset="100%" stopColor="#0b0703" />
+        </linearGradient>
         <radialGradient id="fpVignette" cx="50%" cy="44%" r="76%">
           <stop offset="52%" stopColor="#000000" stopOpacity="0" />
           <stop offset="100%" stopColor="#000000" stopOpacity="0.62" />
@@ -428,18 +442,10 @@ export function FloorPlan({
         </linearGradient>
       </defs>
 
-      <rect x="0" y="0" width="1200" height="780" fill="url(#fpCarpetEdge)" />
-      <rect x="22" y="24" width="1156" height="712" fill="url(#fpCarpetWeave)" />
+      <rect x="0" y="0" width="1200" height="780" fill="url(#fpWood)" />
+      <rect x="10" y="10" width="1180" height="760" fill="none" stroke="rgba(226,200,148,0.24)" />
+      <rect x="22" y="24" width="1156" height="712" fill="url(#fpRoomCarpet)" />
       <rect x="22" y="24" width="1156" height="712" fill="url(#fpVignette)" pointerEvents="none" />
-      <rect x="30" y="32" width="1140" height="696" className="fp-inlay" />
-
-      {COLUMNS.map((x) => (
-        <line key={`c${x}`} x1={x} y1="24" x2={x} y2="736" className="fp-divide" />
-      ))}
-      {ROWS.map((y) => (
-        <line key={`r${y}`} x1="22" y1={y} x2="1178" y2={y} className="fp-divide" />
-      ))}
-      {COLUMNS.map((x) => ROWS.map((y) => <circle key={`${x}-${y}`} cx={x} cy={y} r={3} className="fp-stud" />))}
 
       {ROOMS.map((room, index) => {
         const b = inset(BOX[room.id], 7);
@@ -463,6 +469,7 @@ export function FloorPlan({
             aria-label={`${room.name} — ${room.note}`}
           >
             <rect x={b.x} y={b.y} width={b.w} height={b.h} className="fp-hit" />
+            <rect x={b.x + 2} y={b.y + 2} width={b.w - 4} height={b.h - 4} rx={8} className="fp-room-carpet" />
             <rect x={b.x + 4} y={b.y + 4} width={b.w - 8} height={b.h - 8} className="fp-zone" />
             <Decor id={room.id} b={b} />
             {people.map((p, i) => (
@@ -492,6 +499,43 @@ export function FloorPlan({
           </g>
         );
       })}
+
+      <g pointerEvents="none" aria-hidden="true">
+        {[400, 732].map((x) => (
+          <g key={`v${x}`}>
+            <rect x={x} y={24} width={20} height={712} fill="url(#fpPathCarpet)" className="fp-path" />
+            <line x1={x} y1={24} x2={x} y2={736} className="fp-path-edge" />
+            <line x1={x + 20} y1={24} x2={x + 20} y2={736} className="fp-path-edge" />
+          </g>
+        ))}
+        {[257, 483].map((y) => (
+          <g key={`h${y}`}>
+            <rect x={22} y={y} width={1156} height={20} fill="url(#fpPathCarpet)" className="fp-path" />
+            <line x1={22} y1={y} x2={1178} y2={y} className="fp-path-edge" />
+            <line x1={22} y1={y + 20} x2={1178} y2={y + 20} className="fp-path-edge" />
+          </g>
+        ))}
+        {[410, 742].map((x) =>
+          [266, 492].map((y) => (
+            <g key={`${x}-${y}`}>
+              <circle cx={x} cy={y} r={11} className="fp-path-joint" />
+              <circle cx={x} cy={y} r={5} className="fp-path-medallion" />
+            </g>
+          ))
+        )}
+        <text x={410} y={610} textAnchor="middle" transform="rotate(-90 410 610)" className="fp-aisle-label">
+          MAIN PROMENADE
+        </text>
+        <text x={742} y={170} textAnchor="middle" transform="rotate(-90 742 170)" className="fp-aisle-label">
+          EAST PROMENADE
+        </text>
+        <text x={600} y={271} textAnchor="middle" className="fp-aisle-label">
+          NORTH CROSS AISLE
+        </text>
+        <text x={600} y={497} textAnchor="middle" className="fp-aisle-label">
+          SOUTH CROSS AISLE
+        </text>
+      </g>
 
       <text x="600" y="760" textAnchor="middle" className="fp-caption">
         PLAN OF THE FLOOR · 1:200 · SELECT AN AREA
