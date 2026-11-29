@@ -36,7 +36,7 @@ export async function doAction(db: Db, me: any, type: string, body: any): Promis
     case "blackjack:insurance":
       return blackjackInsurance(db, me, t, body);
     case "poker:ante":
-      return pokerAnte(db, me, t);
+      return pokerAnte(db, me, t, body);
     case "poker:showdown":
       return pokerShowdown(db, me, t);
     case "baccarat:deal":
