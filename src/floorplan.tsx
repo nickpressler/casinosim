@@ -292,27 +292,27 @@ function Decor({ id, b }: { id: string; b: Box }) {
 function Presence({ b, people, table }: { b: Box; people: RoomPresence["members"]; table?: string }) {
   const shown = people.slice(0, 4);
   const extra = people.length - shown.length;
-  const width = shown.length * 17 + (extra > 0 ? 17 : 0);
-  const startX = b.x + b.w - 16 - width + 8;
+  const width = shown.length * 19 + (extra > 0 ? 18 : 0);
+  const startX = b.x + b.w - 18 - width + 10;
   const names = people.map((p) => (p.mine ? `${p.name} (you)` : p.name)).join(", ");
   return (
     <g className="fp-presence">
       <title>{`${names}${table ? ` · table ${table}` : ""}`}</title>
       {table && (
-        <text x={startX - 10} y={b.y + 26} textAnchor="end" className="fp-presence-table">
-          T·{table}
+        <text x={startX - 12} y={b.y + 27} textAnchor="end" className="fp-presence-table">
+          TABLE {table}
         </text>
       )}
       {shown.map((p, i) => (
         <g key={i}>
-          <circle cx={startX + i * 17} cy={b.y + 21} r={8.5} className="fp-presence-dot" />
-          <text x={startX + i * 17} y={b.y + 24} textAnchor="middle" className="fp-presence-initial">
+          <circle cx={startX + i * 19} cy={b.y + 21} r={9.5} className="fp-presence-dot" />
+          <text x={startX + i * 19} y={b.y + 24.5} textAnchor="middle" className="fp-presence-initial">
             {(p.name || "?").slice(0, 1).toUpperCase()}
           </text>
         </g>
       ))}
       {extra > 0 && (
-        <text x={startX + shown.length * 17} y={b.y + 24} textAnchor="middle" className="fp-presence-more">
+        <text x={startX + shown.length * 19} y={b.y + 24.5} textAnchor="middle" className="fp-presence-more">
           +{extra}
         </text>
       )}
