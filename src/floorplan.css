@@ -27,3 +27,9 @@
 .fp-shelf { fill: rgba(226, 200, 148, 0.45); }
 .fp-bottle { fill: #23543f; stroke: rgba(226, 200, 148, 0.35); stroke-width: 0.5; }
 .fp-bottle-neck { fill: #c39a58; }
+.fp-room-carpet { fill: url(#fpRoomCarpet); stroke: rgba(226, 200, 148, 0.22); stroke-width: 1; }
+.fp-path { stroke: rgba(240, 213, 154, 0.22); stroke-width: 1; }
+.fp-path-edge { stroke: rgba(240, 213, 154, 0.42); stroke-width: 1; }
+.fp-path-joint { fill: #120a04; stroke: rgba(240, 213, 154, 0.5); stroke-width: 1; }
+.fp-path-medallion { fill: rgba(240, 213, 154, 0.72); }
+.fp-aisle-label { font-family: var(--sans); font-size: 8px; letter-spacing: 0.28em; fill: rgba(240, 213, 154, 0.72); }
