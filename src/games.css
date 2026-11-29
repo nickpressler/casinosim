@@ -191,7 +191,7 @@
 .g-puck { fill: #17181a; stroke: rgba(243, 238, 228, 0.4); }
 .g-puck.on { fill: #f3eee4; stroke: #17181a; }
 .g-puck-text { font-family: var(--sans); font-size: 7px; font-weight: 700; letter-spacing: 0.08em; fill: #f3eee4; }
-.g-puck.on .g-puck-text { fill: #17181a; }
+.g-puck.on + .g-puck-text { fill: #17181a; }
 .g-passline { fill: rgba(6, 30, 21, 0.5); stroke: rgba(226, 200, 148, 0.55); stroke-width: 1.2; }
 .g-passline-text { font-family: var(--sans); font-size: 13px; font-weight: 600; letter-spacing: 0.34em; fill: var(--brass-light); }
 .g-passline-sub { font-family: var(--sans); font-size: 8px; letter-spacing: 0.2em; fill: rgba(243, 238, 228, 0.4); }
@@ -250,6 +250,7 @@
 .g-slots-side { padding-top: 6px; }
 .g-machines { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .g-cabinet {
+  position: relative;
   border: 1px solid rgba(226, 200, 148, 0.28);
   border-radius: 10px;
   background:
@@ -291,7 +292,7 @@
   font-size: 30px;
   filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6));
 }
-.g-cabinet.is-large .g-cab-reel { height: 104px; font-size: 46px; }
+.g-cabinet.is-large .g-cab-reel { height: 132px; font-size: 58px; }
 .g-cabinet.is-spinning .g-cab-reel span { animation: gReel 0.18s linear infinite; }
 @keyframes gReel {
   0% { transform: translateY(-16px); opacity: 0.4; filter: blur(1px); }
