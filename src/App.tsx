@@ -224,7 +224,7 @@ function TableLayout({ table, meId, onSit }: { table: SharedTable; meId: string;
           <stop offset="58%" stopColor="#0f5138" />
           <stop offset="100%" stopColor="#083324" />
         </radialGradient>
-        <filter id="tblShadow" x="-25%" y="-25%" width="150%" height="160%">
+        <filter id="tblShadow" x="-25%" y="-25%" width="150%" height="160%" filterUnits="objectBoundingBox">
           <feDropShadow dx="0" dy="7" stdDeviation="8" floodColor="#000000" floodOpacity="0.55" />
         </filter>
       </defs>
@@ -499,7 +499,7 @@ export default function App() {
         seen.add(p.id);
         const entry = out[t.game] ?? (out[t.game] = { table: code, members: [] });
         if (entry.table !== code) entry.table = undefined;
-        entry.members.push({ name: p.name, mine: p.id === me?.id });
+        entry.members.push({ name: p.name, picture: p.picture || undefined, seat: s.seat, mine: p.id === me?.id });
       }
     }
     return out;
@@ -538,8 +538,13 @@ export default function App() {
   const openRoom = (id: string) => {
     setSelected(id);
     if (!me) return signIn();
-    setRoom(id);
-    setTableId(null);
+    wrap(async () => {
+      const r = await openTable(id);
+      if (r?.tableId) {
+        setRoom(id);
+        setTableId(r.tableId);
+      }
+    });
   };
 
   if (loading || (busy && !me)) {
@@ -601,7 +606,7 @@ export default function App() {
 
           <section className="notes">
             <div>
-              <span className="numeral">II</span>
+              <span className="numeral">I</span>
               <h3>Shared tables</h3>
               <p>
                 Roulette and craps play one round for the whole room. Blackjack, poker and baccarat keep the dealer
@@ -612,8 +617,8 @@ export default function App() {
               <span className="numeral">III</span>
               <h3>Parties</h3>
               <p>
-                Open a table and share the six-letter code. Seats, bets, spins and cards refresh for everyone every
-                few seconds, so nobody misses the turn.
+                Step into any room — the table is already set. Share the six-letter party code and your friends take the
+                seats beside you; bets, spins and cards refresh for everyone, so nobody misses the turn.
               </p>
             </div>
             <div>
@@ -684,70 +689,9 @@ export default function App() {
               </button>
               <h2>{roomById(room).name}</h2>
               <p className="lede">{roomById(room).blurb}</p>
-              <div className="room-actions">
-                <span className="stakes">{roomById(room).stakes}</span>
-                <button
-                  className="btn"
-                  disabled={busy}
-                  onClick={() =>
-                    wrap(async () => {
-                      const r = await openTable(room);
-                      if (r?.tableId) {
-                        await sitAt(r.tableId, 0);
-                        setTableId(r.tableId);
-                      }
-                    })
-                  }
-                >
-                  Open a table
-                </button>
-              </div>
-            </div>
-
-            <div className="table-lines">
-              {roomTables.map((t) => {
-                const mine = t.seats.find((s) => s.player?.id === me.id);
-                return (
-                <div className="table-line" key={t.id}>
-                  <div>
-                    <h4>
-                      Table {t.id.slice(0, 4).toUpperCase()} <span className="fine">· round {t.round}</span>
-                    </h4>
-                    <p className="muted">
-                      {t.seats.filter((s) => s.player).length} of {t.seats.length} seats taken
-                      {t.seats.some((s) => s.player)
-                        ? ` · ${(t.seats.map((s) => s.player).filter(Boolean) as PartyMember[])
-                            .map((p) => (p.id === me.id ? "you" : p.name.split(" ")[0]))
-                            .join(", ")}`
-                        : ""}
-                      {t.partyId === (state?.party?.id ?? "") ? " · your party" : ""}
-                    </p>
-                  </div>
-                  <div className="table-thumb">
-                    <TableLayout table={t} meId={me.id} onSit={(seat) => wrap(async () => {
-                      await sitAt(t.id, seat);
-                      setTableId(t.id);
-                    })} />
-                  </div>
-                  <button
-                    className="btn ghost small"
-                    onClick={() =>
-                      wrap(async () => {
-                        if (!mine) await sitAt(t.id, t.seats.find((s) => !s.player)?.seat ?? 0);
-                        setTableId(t.id);
-                      })
-                    }
-                  >
-                    {mine ? "Enter table" : "Take a seat"}
-                  </button>
-                </div>
-                );
-              })}
-              {!roomTables.length && (
-                <p className="muted" style={{ padding: "24px 0" }}>
-                  No {roomById(room).name.toLowerCase()} table open yet. Set one for the party.
-                </p>
-              )}
+              <p className="muted" style={{ padding: "24px 0" }}>
+                Taking your seat at the {roomById(room).name.toLowerCase()} table…
+              </p>
             </div>
           </>
         ) : (
