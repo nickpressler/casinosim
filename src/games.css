@@ -196,7 +196,7 @@
 .g-passline-text { font-family: var(--sans); font-size: 13px; font-weight: 600; letter-spacing: 0.34em; fill: var(--brass-light); }
 .g-passline-sub { font-family: var(--sans); font-size: 8px; letter-spacing: 0.2em; fill: rgba(243, 238, 228, 0.4); }
 .g-bet-name { font-family: var(--sans); font-size: 8px; letter-spacing: 0.16em; fill: rgba(226, 200, 148, 0.7); }
-.g-empty-line { font-family: var(--sans); font-size: 10px; letter-spacing: 0.1em; fill: rgba(243, 238, 228, 0.35); pointer-events: none; }
+.g-empty-line { display: none; }
 .g-bead-title { font-family: var(--sans); font-size: 8px; letter-spacing: 0.26em; fill: rgba(226, 200, 148, 0.6); }
 .g-bead { font-family: var(--sans); font-size: 10px; fill: rgba(243, 238, 228, 0.55); }
 
