@@ -294,30 +294,30 @@ function Presence({ b, people, table }: { b: Box; people: RoomPresence["members"
   const shown = people.slice(0, 3);
   const extra = people.length - shown.length;
   const label = table ? `TABLE ${table}` : `${people.length} HERE`;
-  const chipStep = 23;
-  const chipsW = shown.length * chipStep + (extra > 0 ? 20 : 0);
-  const width = 14 + chipsW + 10 + label.length * 8.6 + 14;
+  const chipStep = 32;
+  const chipsW = shown.length * chipStep + (extra > 0 ? 26 : 0);
+  const width = 16 + chipsW + 10 + label.length * 12.8 + 16;
   const x = b.x + b.w - 14 - width;
-  const y = b.y + 12;
+  const y = b.y + 6;
   const names = people.map((p) => (p.mine ? `${p.name} (you)` : p.name)).join(", ");
   return (
     <g className="fp-presence">
       <title>{`${names}${table ? ` · table ${table}` : ""}`}</title>
-      <rect x={x} y={y} width={width} height={38} rx={2} className="fp-presence-pill" />
+      <rect x={x} y={y} width={width} height={52} rx={3} className="fp-presence-pill" />
       {shown.map((p, i) => (
         <g key={i}>
-          <circle cx={x + 14 + 11 + i * chipStep} cy={y + 19} r={11} className="fp-presence-dot" />
-          <text x={x + 14 + 11 + i * chipStep} y={y + 23} textAnchor="middle" className="fp-presence-initial">
+          <circle cx={x + 16 + 15 + i * chipStep} cy={y + 26} r={15} className="fp-presence-dot" />
+          <text x={x + 16 + 15 + i * chipStep} y={y + 31} textAnchor="middle" className="fp-presence-initial">
             {(p.name || "?").slice(0, 1).toUpperCase()}
           </text>
         </g>
       ))}
       {extra > 0 && (
-        <text x={x + 14 + 11 + shown.length * chipStep} y={y + 23} textAnchor="middle" className="fp-presence-more">
+        <text x={x + 16 + 15 + shown.length * chipStep} y={y + 31} textAnchor="middle" className="fp-presence-more">
           +{extra}
         </text>
       )}
-      <text x={x + 14 + chipsW + 10} y={y + 24} className="fp-presence-table">
+      <text x={x + 16 + chipsW + 10} y={y + 33} className="fp-presence-table">
         {label}
       </text>
     </g>
