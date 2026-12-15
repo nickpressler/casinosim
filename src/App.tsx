@@ -785,7 +785,7 @@ export default function App() {
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
     for (const t of tables) c[t.game] = (c[t.game] || 0) + 1;
-    break;
+    return c;
   }, [tables]);
   const presence = useMemo(() => {
     const out: Record<string, RoomPresence> = {};
