@@ -1,8 +1,8 @@
 import type { Db } from "./pgdb.js";
-import { myPartyId } from "./parties.js";
+import { formatInviteCode, myPartyId } from "./parties.js";
 
 function memberRow(r: any) {
-  return { id: r.id, name: r.display || r.username, sub: r.lunemo_sub, picture: r.avatar, chips: r.chips };
+  return { id: r.id, name: r.display || r.username, sub: r.lunemo_sub, picture: r.avatar, chips: r.chips, isGuest: !!r.is_guest };
 }
 
 export async function buildState(db: Db, me: any): Promise<any> {
@@ -18,7 +18,23 @@ export async function buildState(db: Db, me: any): Promise<any> {
       [partyId]
     );
     members = m.map(memberRow);
-    if (p[0]) party = { id: p[0].id, code: p[0].code, members };
+    if (p[0]) {
+      party = { id: p[0].id, code: p[0].code, hostId: p[0].host_id, members, guestInvite: null };
+      if (!player.is_guest) {
+        const { rows: inv } = await db.query(
+          `SELECT code, expires_at FROM public.casino_sim_guest_invites
+           WHERE party_id=$1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+           ORDER BY created_at DESC LIMIT 1`,
+          [partyId]
+        );
+        if (inv[0]) {
+          party.guestInvite = {
+            code: formatInviteCode(inv[0].code),
+            expiresAt: new Date(inv[0].expires_at).toISOString()
+          };
+        }
+      }
+    }
   }
   // tables visible: party tables + my solo tables (recent 12)
   const { rows: tables } = partyId
@@ -43,7 +59,7 @@ export async function buildState(db: Db, me: any): Promise<any> {
       partyId: t.party_id,
       seats: seats.map((s: any) => ({
         seat: s.seat,
-        player: s.id ? { id: s.id, name: s.display, sub: s.lunemo_sub, picture: s.avatar, chips: s.chips } : null
+        player: s.id ? { id: s.id, name: s.display, sub: s.lunemo_sub, picture: s.avatar, chips: s.chips, isGuest: !!s.is_guest } : null
       })),
       round: t.round,
       state: t.state,
@@ -56,7 +72,7 @@ export async function buildState(db: Db, me: any): Promise<any> {
     [me.id]
   );
   return {
-    me: { id: player.id, name: player.display, sub: player.lunemo_sub, picture: player.avatar, chips: player.chips },
+    me: { id: player.id, name: player.display, sub: player.lunemo_sub, picture: player.avatar, chips: player.chips, isGuest: !!player.is_guest },
     party,
     tables: out,
     ledger
