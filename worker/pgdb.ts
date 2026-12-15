@@ -51,6 +51,7 @@ export async function ensureCasinoSchema(db: Db): Promise<void> {
     display text NOT NULL,
     avatar text,
     chips integer NOT NULL DEFAULT 10000,
+    is_guest boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT now()
   );
   CREATE TABLE IF NOT EXISTS public.casino_sim_sessions (
@@ -104,6 +105,21 @@ export async function ensureCasinoSchema(db: Db): Promise<void> {
     note text NOT NULL DEFAULT '',
     created_at timestamptz NOT NULL DEFAULT now()
   );
+  CREATE TABLE IF NOT EXISTS public.casino_sim_guest_invites (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    code text UNIQUE NOT NULL,
+    party_id uuid NOT NULL REFERENCES public.casino_sim_parties(id) ON DELETE CASCADE,
+    created_by uuid NOT NULL REFERENCES public.casino_sim_players(id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours',
+    used_at timestamptz,
+    used_by uuid REFERENCES public.casino_sim_players(id) ON DELETE SET NULL,
+    revoked_at timestamptz
+  );
+  ALTER TABLE public.casino_sim_players ADD COLUMN IF NOT EXISTS is_guest boolean NOT NULL DEFAULT false;
+  ALTER TABLE public.casino_sim_sessions ADD COLUMN IF NOT EXISTS guest_invite_id uuid REFERENCES public.casino_sim_guest_invites(id) ON DELETE CASCADE;
+  CREATE UNIQUE INDEX IF NOT EXISTS casino_sim_guest_invites_one_active ON public.casino_sim_guest_invites(party_id) WHERE used_at IS NULL AND revoked_at IS NULL;
+  CREATE INDEX IF NOT EXISTS casino_sim_guest_invites_party ON public.casino_sim_guest_invites(party_id);
   `);
 }
 
@@ -112,8 +128,16 @@ export async function sessionPlayer(db: Db, req: Request): Promise<any | null> {
   const m = auth.match(/^Bearer (.+)$/);
   if (!m) return null;
   const { rows } = await db.query(
-    `SELECT p.* FROM public.casino_sim_sessions s JOIN public.casino_sim_players p ON p.id = s.player_id
-     WHERE s.token = $1 AND s.expires_at > now() LIMIT 1`,
+    `SELECT p.* FROM public.casino_sim_sessions s
+     JOIN public.casino_sim_players p ON p.id = s.player_id
+     LEFT JOIN public.casino_sim_guest_invites gi ON gi.id = s.guest_invite_id
+     LEFT JOIN public.casino_sim_parties gp ON gp.id = gi.party_id
+     WHERE s.token = $1 AND s.expires_at > now()
+       AND (s.guest_invite_id IS NULL OR (gp.id IS NOT NULL AND EXISTS (
+         SELECT 1 FROM public.casino_sim_party_members gm
+         WHERE gm.party_id = gp.id AND gm.player_id = p.id
+       )))
+     LIMIT 1`,
     [m[1]]
   );
   return rows[0] ?? null;
