@@ -6,7 +6,16 @@ import { baccaratDeal, kenoPlay, pokerAnte, pokerShowdown, videopokerDeal, video
 
 // Public engine API (unchanged): parties, tables, shared state, game actions.
 export { getChips } from "./chips.js";
-export { createParty, joinParty, myPartyId } from "./parties.js";
+export {
+  createGuestInvite,
+  createParty,
+  dissolveParty,
+  formatInviteCode,
+  joinParty,
+  leaveParty,
+  myPartyId,
+  redeemGuestInvite
+} from "./parties.js";
 export { buildState } from "./gstate.js";
 export { openTable, sit } from "./gtables.js";
 
