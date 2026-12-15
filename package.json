@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "test:roulette": "node scripts/roulette-regression.mjs",
-    "test:blackjack": "node scripts/blackjack-insurance-regression.mjs"
+    "test:blackjack": "node scripts/blackjack-insurance-regression.mjs",
+    "test:guest": "node scripts/guest-invite-regression.mjs"
   },
   "engines": {
     "node": ">=20"
