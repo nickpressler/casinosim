@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   authenticateLunemo,
+  createGuestInvite,
   createParty,
   fetchState,
   getToken,
@@ -9,6 +10,7 @@ import {
   lunemoConfig,
   logout,
   openTable,
+  redeemGuestInvite,
   setToken,
   sitAt,
   type GameState,
@@ -19,11 +21,196 @@ import { readLunemoCallback, startLunemoSignIn } from "./lunemo";
 import { FloorPlan, ROOMS, type Room, type RoomPresence } from "./floorplan";
 import { AnimatedNumber, Celebration, type Win } from "./flair";
 import { GameStage } from "./games";
+import "./games-repair.css";
 
 type Member = NonNullable<GameState["party"]>["members"][number];
 type Party = NonNullable<GameState["party"]>;
 
 const roomById = (id: string | null): Room => ROOMS.find((r) => r.id === id) ?? ROOMS[0];
+
+function inviteFromUrl(): string {
+  try {
+    return (new URLSearchParams(location.search).get("invite") || "")
+      .toUpperCase()
+      .replace(/[^A-Z0-9-]/g, "")
+      .slice(0, 12);
+  } catch {
+    return "";
+  }
+}
+
+const HERO_WHEEL = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
+const HERO_REDS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
+
+const polarPoint = (cx: number, cy: number, r: number, deg: number) => {
+  const a = ((deg - 90) * Math.PI) / 180;
+  return [cx + r * Math.cos(a), cy + r * Math.sin(a)] as const;
+};
+
+function heroSector(cx: number, cy: number, r0: number, r1: number, a0: number, a1: number) {
+  const [x0, y0] = polarPoint(cx, cy, r1, a0);
+  const [x1, y1] = polarPoint(cx, cy, r1, a1);
+  const [x2, y2] = polarPoint(cx, cy, r0, a1);
+  const [x3, y3] = polarPoint(cx, cy, r0, a0);
+  return `M ${x0} ${y0} A ${r1} ${r1} 0 0 1 ${x1} ${y1} L ${x2} ${y2} A ${r0} ${r0} 0 0 0 ${x3} ${y3} Z`;
+}
+
+function HeroArt() {
+  const step = 360 / HERO_WHEEL.length;
+  return (
+    <svg className="hero-art-svg" viewBox="0 0 560 560" aria-hidden="true">
+      <defs>
+        <radialGradient id="heroTableGlow" cx="50%" cy="42%" r="62%">
+          <stop offset="0%" stopColor="#1e6b53" stopOpacity="0.72" />
+          <stop offset="58%" stopColor="#0b2d24" stopOpacity="0.5" />
+          <stop offset="100%" stopColor="#050c0a" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="heroGold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#fff0c8" />
+          <stop offset="45%" stopColor="#d5ad63" />
+          <stop offset="100%" stopColor="#8e652d" />
+        </linearGradient>
+        <radialGradient id="heroGoldHub" cx="36%" cy="30%" r="76%">
+          <stop offset="0%" stopColor="#fff4d6" />
+          <stop offset="46%" stopColor="#d6ae66" />
+          <stop offset="100%" stopColor="#77521f" />
+        </radialGradient>
+        <radialGradient id="heroGreen" cx="50%" cy="38%" r="70%">
+          <stop offset="0%" stopColor="#1b634d" />
+          <stop offset="100%" stopColor="#061913" />
+        </radialGradient>
+        <filter id="heroShadow" x="-30%" y="-30%" width="160%" height="170%">
+          <feDropShadow dx="0" dy="16" stdDeviation="16" floodColor="#000000" floodOpacity="0.55" />
+        </filter>
+      </defs>
+
+      <circle cx="280" cy="280" r="268" fill="url(#heroTableGlow)" />
+      <circle cx="280" cy="280" r="262" fill="none" stroke="rgba(240,216,164,0.22)" strokeWidth="1" />
+      <circle cx="280" cy="280" r="254" fill="none" stroke="rgba(240,216,164,0.1)" strokeDasharray="1 8" />
+
+      {Array.from({ length: 72 }, (_, i) => (
+        <line
+          key={i}
+          x1="280"
+          y1={i % 6 === 0 ? 20 : 26}
+          x2="280"
+          y2={i % 6 === 0 ? 46 : 38}
+          transform={`rotate(${i * 5} 280 280)`}
+          stroke={i % 6 === 0 ? "rgba(240,216,164,0.62)" : "rgba(240,216,164,0.24)"}
+          strokeWidth={i % 6 === 0 ? 1.3 : 0.8}
+        />
+      ))}
+
+      {Array.from({ length: 8 }, (_, i) => {
+        const [x, y] = polarPoint(280, 280, 238, i * 45 + 22.5);
+        return <path key={i} d={`M ${x} ${y - 6} L ${x + 5} ${y} L ${x} ${y + 6} L ${x - 5} ${y} Z`} fill="url(#heroGold)" opacity="0.72" />;
+      })}
+
+      <g filter="url(#heroShadow)">
+        <circle cx="280" cy="280" r="222" fill="#1a1008" stroke="rgba(240,216,164,0.5)" strokeWidth="2.2" />
+        <circle cx="280" cy="280" r="214" fill="url(#heroGreen)" stroke="rgba(0,0,0,0.65)" strokeWidth="4" />
+        <circle cx="280" cy="280" r="193" fill="none" stroke="rgba(240,216,164,0.36)" strokeWidth="1" />
+        <circle cx="280" cy="280" r="181" fill="none" stroke="rgba(240,216,164,0.16)" strokeWidth="0.9" />
+      </g>
+
+      <g className="hero-wheel-rotor">
+        {HERO_WHEEL.map((n, i) => {
+          const a0 = i * step - step / 2;
+          const mid = i * step;
+          const color = n === 0 ? "green" : HERO_REDS.has(n) ? "red" : "black";
+          const [tx, ty] = polarPoint(280, 280, 150, mid);
+          return (
+            <g key={n}>
+              <path d={heroSector(280, 280, 116, 170, a0, a0 + step)} className={`hero-sector ${color}`} />
+              <text x={tx} y={ty} textAnchor="middle" dominantBaseline="central" className="hero-sector-num">
+                {n}
+              </text>
+            </g>
+          );
+        })}
+        <circle cx="280" cy="280" r="170" fill="none" stroke="url(#heroGold)" strokeWidth="3.2" />
+        <circle cx="280" cy="280" r="116" fill="none" stroke="url(#heroGold)" strokeWidth="2.2" />
+        <circle cx="280" cy="280" r="108" fill="#092219" stroke="rgba(240,216,164,0.32)" />
+        {Array.from({ length: 16 }, (_, i) => (
+          <line key={i} x1="280" y1="280" x2={polarPoint(280, 280, 108, i * 22.5)[0]} y2={polarPoint(280, 280, 108, i * 22.5)[1]} stroke="rgba(240,216,164,0.14)" strokeWidth="0.9" />
+        ))}
+        <circle cx="280" cy="280" r="48" fill="url(#heroGoldHub)" stroke="#7e5724" strokeWidth="2" />
+        <circle cx="280" cy="280" r="36" fill="none" stroke="rgba(66,42,12,0.35)" />
+        <path d="M280 251 L286 274 L309 280 L286 286 L280 309 L274 286 L251 280 L274 274 Z" fill="#3f2a10" opacity="0.6" />
+        <circle cx="280" cy="280" r="7" fill="#f8e6bd" stroke="#7e5724" />
+      </g>
+
+      <g className="hero-ball-orbit">
+        <circle cx="280" cy="73" r="7.5" fill="#fff7e5" stroke="rgba(0,0,0,0.35)" strokeWidth="0.8" />
+        <circle cx="278" cy="71" r="2.4" fill="#ffffff" opacity="0.85" />
+      </g>
+    </svg>
+  );
+}
+
+function RoomGlyph({ id }: { id: string }) {
+  return (
+    <span className="room-glyph" aria-hidden="true">
+      <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        {id === "slots" && (
+          <>
+            <rect x="5" y="6" width="22" height="20" rx="4" />
+            <path d="M12.5 6v20M19.5 6v20M7.5 16h2M15 16h2M22.5 16h2" />
+          </>
+        )}
+        {id === "roulette" && (
+          <>
+            <circle cx="16" cy="16" r="11" />
+            <circle cx="16" cy="16" r="2.8" />
+            <path d="M16 5v4M16 23v4M5 16h4M23 16h4M8.2 8.2l2.8 2.8M21 21l2.8 2.8M23.8 8.2L21 11M11 21l-2.8 2.8" />
+          </>
+        )}
+        {id === "craps" && (
+          <>
+            <rect x="5" y="7" width="12" height="12" rx="3" transform="rotate(-8 11 13)" />
+            <rect x="15" y="13" width="12" height="12" rx="3" transform="rotate(8 21 19)" />
+            <circle cx="9" cy="11" r="1" fill="currentColor" stroke="none" />
+            <circle cx="13" cy="15" r="1" fill="currentColor" stroke="none" />
+            <circle cx="19" cy="17" r="1" fill="currentColor" stroke="none" />
+            <circle cx="23" cy="21" r="1" fill="currentColor" stroke="none" />
+          </>
+        )}
+        {id === "blackjack" && (
+          <>
+            <rect x="5" y="9" width="12" height="17" rx="2" transform="rotate(-10 11 17.5)" />
+            <rect x="13" y="6" width="13" height="18" rx="2" transform="rotate(7 19.5 15)" />
+            <path d="M18 11.5l1.7 3.2 1.7-3.2M18 18h3.4" transform="rotate(7 19.5 15)" />
+          </>
+        )}
+        {id === "poker" && (
+          <>
+            <path d="M16 4c3 5 8 7 8 12a5 5 0 0 1-8 4 5 5 0 0 1-8-4c0-5 5-7 8-12Z" />
+            <path d="M16 20v7M12 27h8" />
+          </>
+        )}
+        {id === "baccarat" && (
+          <>
+            <rect x="4" y="9" width="10" height="14" rx="2" transform="rotate(-14 9 16)" />
+            <rect x="11" y="8" width="10" height="14" rx="2" />
+            <rect x="18" y="9" width="10" height="14" rx="2" transform="rotate(14 23 16)" />
+          </>
+        )}
+        {id === "videopoker" && (
+          <>
+            <rect x="7" y="5" width="18" height="22" rx="3" />
+            <path d="M16 20s-4.5-2.7-4.5-6a2.7 2.7 0 0 1 4.5-2 2.7 2.7 0 0 1 4.5 2c0 3.3-4.5 6-4.5 6Z" />
+          </>
+        )}
+        {id === "keno" && (
+          <>
+            <rect x="4" y="4" width="24" height="24" rx="5" />
+            {[10, 16, 22].flatMap((x) => [10, 16, 22].map((y) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.4" fill="currentColor" stroke="none" />))}
+          </>
+        )}
+      </svg>
+    </span>
+  );
+}
 
 function useGameState() {
   const [state, setState] = useState<GameState | null>(null);
@@ -42,6 +229,7 @@ function useGameState() {
       if (/Not signed in|401/.test(e?.message || "")) {
         setToken(null);
         setState(null);
+        setError("Your session has ended. Sign in with Lunemo or enter a new invite code.");
       } else setError(e?.message || "Could not reach the floor.");
     } finally {
       setLoading(false);
@@ -73,7 +261,7 @@ function TopBar({
     <header className="topbar">
       <div className="brand">
         <div className="monogram">CS</div>
-        <div>
+        <div className="brand-copy">
           <h1>Casino Sim</h1>
           <p>Las Vegas · Private Floor</p>
         </div>
@@ -82,17 +270,26 @@ function TopBar({
         {me ? (
           <>
             {party && (
-              <span className="tag">
-                Party <b>{party.code}</b>
+              <span className="tag tag-party">
+                <i className="tag-dot" />Party <b>{party.code}</b>
               </span>
             )}
-            <span className="tag">
+            {me.isGuest && (
+              <span className="tag tag-guest">
+                <i className="tag-dot" />Guest
+              </span>
+            )}
+            <span className="tag tag-chips">
+              <i className="chip-glyph" aria-hidden="true" />
               <b>
                 <AnimatedNumber value={me.chips} />
-              </b>{" "}
-              chips
+              </b>
+              <span>chips</span>
             </span>
-            <span className="who">{me.name}</span>
+            <span className="who">
+              <Avatar m={me} />
+              <span className="who-name">{me.name}</span>
+            </span>
             {onSignOut && (
               <button className="btn ghost small" onClick={onSignOut}>
                 Sign out
@@ -100,8 +297,8 @@ function TopBar({
             )}
           </>
         ) : (
-          <span className="eyebrow" style={{ letterSpacing: "0.26em" }}>
-            By invitation
+          <span className="tag tag-invite">
+            <i className="tag-dot" />By invitation
           </span>
         )}
       </div>
@@ -131,53 +328,62 @@ function FloorSection({
   const found = here && here.members.length ? null : Object.entries(presence || {}).find(([, v]) => v.members.length > 0);
   const where = here && here.members.length ? { room, data: here } : found ? { room: roomById(found[0]), data: found[1] } : null;
   return (
-    <section>
+    <section className="floor-section" id="the-floor">
       <div className="section-head">
-        <div>
-          <span className="numeral">I</span>
-          <h2>The Floor</h2>
+        <div className="section-title">
+          <span className="section-crest">I</span>
+          <div>
+            <span className="eyebrow">The house floor</span>
+            <h2>The Floor</h2>
+          </div>
         </div>
-        <p className="muted">Eight rooms, one roof. Select a room on the plan; the brass line marks your table.</p>
+        <p className="muted">Eight rooms, one roof. Choose a room on the plan. The gold line marks your table.</p>
       </div>
-      <FloorPlan active={room.id} onPick={onSelect} tables={counts} presence={presence} />
-      <div className="floor-list">
-        {ROOMS.map((r) => (
-          <button key={r.id} className={r.id === room.id ? "is-active" : ""} onClick={() => onSelect(r.id)}>
-            {r.name}
-            <span>{r.numeral}</span>
-          </button>
-        ))}
-      </div>
-      <div className="floor-readout">
-        <div>
-          <span className="eyebrow">
-            Room {room.numeral} · {room.note}
-          </span>
-          <h3>{room.name}</h3>
-          <p className="muted">{room.blurb}</p>
-          {where && (
-            <p className="party-here">
-              <span className="party-here-dot" />
-              <span>
-                Your party is{" "}
-                {where.data.table ? (
-                  <>
-                    at table <b>{where.data.table}</b>
-                  </>
-                ) : (
-                  "in this room"
-                )}
-                {where.room.id !== room.id ? ` · ${where.room.name}` : ""}{" "}
-                · {where.data.members.map((m) => (m.mine ? "you" : m.name.split(" ")[0])).join(", ")}
+      <div className="floor-frame">
+        <FloorPlan active={room.id} onPick={onSelect} tables={counts} presence={presence} />
+        <div className="floor-list">
+          {ROOMS.map((r) => (
+            <button key={r.id} className={r.id === room.id ? "is-active" : ""} onClick={() => onSelect(r.id)} aria-pressed={r.id === room.id}>
+              {r.name}
+              <span>{r.numeral}</span>
+            </button>
+          ))}
+        </div>
+        <div className="floor-readout">
+          <div className="readout-main">
+            <RoomGlyph id={room.id} />
+            <div className="readout-copy">
+              <span className="eyebrow">
+                Room {room.numeral} · {room.note}
               </span>
-            </p>
-          )}
-        </div>
-        <div className="readout-actions">
-          <span className="stakes">{room.stakes}</span>
-          <button className="btn" onClick={onEnter}>
-            {signedIn ? "Enter the room" : "Sign in to play"}
-          </button>
+              <h3>{room.name}</h3>
+              <p className="muted">{room.blurb}</p>
+              {where && (
+                <p className="party-here">
+                  <span className="party-here-dot" />
+                  <span>
+                    Your party is{" "}
+                    {where.data.table ? (
+                      <>
+                        at table <b>{where.data.table}</b>
+                      </>
+                    ) : (
+                      "in this room"
+                    )}
+                    {where.room.id !== room.id ? ` · ${where.room.name}` : ""}{" "}
+                    · {where.data.members.map((m) => (m.mine ? "you" : m.name.split(" ")[0])).join(", ")}
+                  </span>
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="readout-actions">
+            <span className="stakes">{room.stakes}</span>
+            <button className="btn btn-enter" onClick={onEnter}>
+              <span>{signedIn ? "Enter the room" : "Sign in to play"}</span>
+              <b aria-hidden="true">→</b>
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -224,7 +430,7 @@ function TableLayout({ table, meId, onSit }: { table: SharedTable; meId: string;
           <stop offset="58%" stopColor="#0f5138" />
           <stop offset="100%" stopColor="#083324" />
         </radialGradient>
-        <filter id="tblShadow" x="-25%" y="-25%" width="150%" height="160%" filterUnits="objectBoundingBox">
+        <filter id="tblShadow" x="-25%" y="-25%" width="150%" height="160%">
           <feDropShadow dx="0" dy="7" stdDeviation="8" floodColor="#000000" floodOpacity="0.55" />
         </filter>
       </defs>
@@ -357,49 +563,96 @@ function TableLayout({ table, meId, onSit }: { table: SharedTable; meId: string;
 
 function PartyPanel({
   party,
+  meId,
+  isGuest,
   busy,
   onCreate,
   onJoin,
-  onLeave
+  onLeave,
+  onCreateInvite
 }: {
   party: Party | null;
+  meId: string;
+  isGuest: boolean;
   busy: boolean;
   onCreate: () => void;
   onJoin: (code: string) => void;
   onLeave: () => void;
+  onCreateInvite: () => void;
 }) {
   const [code, setCode] = useState("");
+  const [copied, setCopied] = useState(false);
+  const isHost = !!party && party.hostId === meId;
+  const guestInvite = party?.guestInvite ?? null;
+
+  const copyInvite = async () => {
+    if (!guestInvite) return;
+    try {
+      await navigator.clipboard.writeText(guestInvite.code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const expiryLabel = (iso: string) => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "soon";
+    return d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  };
+
+  const leave = () => {
+    if (isHost && !window.confirm("Dissolve this party? Guests will lose access right away.")) return;
+    onLeave();
+  };
+
   return (
-    <section className="panel">
+    <section className="panel party-panel">
       <div className="panel-head">
-        <h3>Your party</h3>
-        <span className="eyebrow">Six letters</span>
+        <div>
+          <span className="eyebrow">Six letters</span>
+          <h3>Your party</h3>
+        </div>
+        {party && <span className="panel-badge"><i className="live-dot" />Open</span>}
       </div>
       {!party ? (
-        <>
-          <p className="sub">Open a party and your friends take the seats beside you.</p>
-          <div className="party-form">
-            <button className="btn small" onClick={onCreate} disabled={busy}>
-              Create
+        isGuest ? (
+          <p className="sub">Guest access only works inside an active party. Ask your host for a new invite code.</p>
+        ) : (
+          <>
+            <p className="sub">Open a party and your friends take the seats beside you.</p>
+            <div className="party-form">
+              <input
+                placeholder="PARTY CODE"
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                maxLength={8}
+                aria-label="Party code"
+              />
+              <button className="btn ghost small" onClick={() => onJoin(code)} disabled={busy || !code}>
+                Join
+              </button>
+            </div>
+            <button className="btn small party-create" onClick={onCreate} disabled={busy}>
+              Create a new party
             </button>
-            <input
-              placeholder="CODE"
-              value={code}
-              onChange={(e) => setCode(e.target.value.toUpperCase())}
-              maxLength={8}
-              aria-label="Party code"
-            />
-            <button className="btn ghost small" onClick={() => onJoin(code)} disabled={busy || !code}>
-              Join
-            </button>
-          </div>
-        </>
+          </>
+        )
       ) : (
         <>
-          <div className="spread">
-            <span className="code">{party.code}</span>
-            <button className="btn ghost small" onClick={onLeave} disabled={busy}>
-              Leave
+          <div className="party-code-row">
+            <div className="party-code-box">
+              <span className="mini-label">Party code</span>
+              <span className="code">{party.code}</span>
+            </div>
+            <button
+              className={`btn ghost small${isHost ? " btn-dissolve" : ""}`}
+              onClick={leave}
+              disabled={busy}
+              title={isHost ? "Dissolve this party and remove every guest" : undefined}
+            >
+              {isHost ? "Dissolve" : "Leave"}
             </button>
           </div>
           <div className="members">
@@ -407,10 +660,50 @@ function PartyPanel({
               <span className="member" key={m.id}>
                 <Avatar m={m} />
                 <b>{m.name}</b>
-                {m.chips.toLocaleString()}
+                {m.id === party.hostId ? (
+                  <span className="member-role">Host</span>
+                ) : m.isGuest ? (
+                  <span className="member-role guest">Guest</span>
+                ) : null}
+                <span className="member-chips">{m.chips.toLocaleString()}</span>
               </span>
             ))}
           </div>
+          {!isGuest && (
+            <div className="guest-invite-box">
+              <div className="guest-invite-head">
+                <div>
+                  <span className="mini-label">Guest invite</span>
+                  <strong>Invite someone without Lunemo</strong>
+                </div>
+                {guestInvite && <span className="invite-badge">One use</span>}
+              </div>
+              {guestInvite ? (
+                <>
+                  <div className="invite-code-row">
+                    <code className="invite-code">{guestInvite.code}</code>
+                    <button type="button" className="btn ghost small" onClick={copyInvite}>
+                      {copied ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                  <p className="invite-hint">Single use · Expires {expiryLabel(guestInvite.expiresAt)}</p>
+                  <button type="button" className="invite-refresh" onClick={onCreateInvite} disabled={busy}>
+                    Generate a new code
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="invite-hint">Create a one-time code for a guest. The code works once, then closes.</p>
+                  <button type="button" className="btn small guest-invite-create" onClick={onCreateInvite} disabled={busy}>
+                    Create invite code
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {isGuest && (
+            <p className="guest-note">You joined with a one-time invite. If the party is dissolved, your guest access ends.</p>
+          )}
         </>
       )}
     </section>
@@ -419,10 +712,13 @@ function PartyPanel({
 
 function ActivityPanel({ ledger }: { ledger: GameState["ledger"] }) {
   return (
-    <section className="panel">
+    <section className="panel activity-panel">
       <div className="panel-head">
-        <h3>The book</h3>
-        <span className="eyebrow">Tonight</span>
+        <div>
+          <span className="eyebrow">Tonight</span>
+          <h3>The book</h3>
+        </div>
+        <span className="panel-ornament" aria-hidden="true">✦</span>
       </div>
       <div className="ledger">
         {ledger.map((l) => {
@@ -454,6 +750,9 @@ export default function App() {
   const [room, setRoom] = useState<string | null>(null);
   const [tableId, setTableId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showGuest, setShowGuest] = useState(() => Boolean(inviteFromUrl()));
+  const [inviteCode, setInviteCode] = useState(() => inviteFromUrl());
+  const [guestName, setGuestName] = useState("");
 
   useEffect(() => {
     lunemoConfig()
@@ -486,7 +785,7 @@ export default function App() {
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
     for (const t of tables) c[t.game] = (c[t.game] || 0) + 1;
-    return c;
+    break;
   }, [tables]);
   const presence = useMemo(() => {
     const out: Record<string, RoomPresence> = {};
@@ -547,12 +846,34 @@ export default function App() {
     });
   };
 
+  const redeemGuest = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await redeemGuestInvite({ code: inviteCode, name: guestName });
+      setToken(r.token);
+      history.replaceState({}, "", location.pathname);
+      setInviteCode("");
+      setGuestName("");
+      setShowGuest(false);
+      await refresh();
+    } catch (err: any) {
+      setError(err?.message || "Could not join that party.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (loading || (busy && !me)) {
     return (
       <div className="loading">
-        <div>
+        <div className="loading-inner">
+          <div className="monogram">CS</div>
           <span className="eyebrow">Casino Sim</span>
           <h1>Opening the floor…</h1>
+          <span className="loading-bar" aria-hidden="true"><i /></span>
         </div>
       </div>
     );
@@ -564,8 +885,10 @@ export default function App() {
         <TopBar />
         <main className="shell">
           <section className="masthead">
-            <div>
-              <span className="eyebrow">Las Vegas · Private floor · MMXXVI</span>
+            <div className="hero-copy">
+              <span className="eyebrow hero-kicker">
+                <i className="live-dot gold" /> Las Vegas · Private floor · MMXXVI
+              </span>
               <h1 className="display">
                 The whole floor,
                 <br />
@@ -576,63 +899,170 @@ export default function App() {
                 beside you. Sign in with Lunemo and the doors open.
               </p>
               <div className="cta-row">
-                <button className="btn" onClick={signIn} disabled={!cfg?.enabled}>
-                  Continue with Lunemo
+                <button className="btn btn-hero" onClick={signIn} disabled={!cfg?.enabled}>
+                  <span>Continue with Lunemo</span>
+                  <b aria-hidden="true">→</b>
                 </button>
-                <span className="fine">OAuth 2.0 · PKCE · no password reaches this app</span>
+                <a className="hero-link" href="#the-floor">
+                  Tour the floor <span aria-hidden="true">↓</span>
+                </a>
+              </div>
+              <div className={`guest-entry${showGuest ? " is-open" : ""}`}>
+                <button
+                  type="button"
+                  className="guest-entry-toggle"
+                  onClick={() => setShowGuest((v) => !v)}
+                  aria-expanded={showGuest}
+                  aria-controls="guest-invite-form"
+                >
+                  <i className="guest-entry-dot" aria-hidden="true" />
+                  Have an invite code?
+                  <b>{showGuest ? "Hide" : "Enter as guest"}</b>
+                </button>
+                {showGuest && (
+                  <form className="guest-form" id="guest-invite-form" onSubmit={redeemGuest}>
+                    <div className="guest-form-field">
+                      <label htmlFor="guest-invite-code">Invite code</label>
+                      <input
+                        id="guest-invite-code"
+                        value={inviteCode}
+                        onChange={(e) =>
+                          setInviteCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 12))
+                        }
+                        placeholder="XXXX-XXXX"
+                        autoComplete="off"
+                        spellCheck={false}
+                        maxLength={12}
+                        required
+                        disabled={busy}
+                      />
+                    </div>
+                    <div className="guest-form-field">
+                      <label htmlFor="guest-name">Your name</label>
+                      <input
+                        id="guest-name"
+                        value={guestName}
+                        onChange={(e) => setGuestName(e.target.value)}
+                        placeholder="Name at the table"
+                        autoComplete="given-name"
+                        maxLength={24}
+                        required
+                        disabled={busy}
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="btn small guest-form-submit"
+                      disabled={
+                        busy ||
+                        inviteCode.replace(/[^A-Z0-9]/g, "").length < 8 ||
+                        guestName.trim().length < 2
+                      }
+                    >
+                      {busy ? "Joining…" : "Join party"} <b aria-hidden="true">→</b>
+                    </button>
+                  </form>
+                )}
               </div>
               {error && <p className="error">{error}</p>}
-            </div>
-            <aside className="house-card">
-              <span className="eyebrow">The house</span>
-              <div className="house-list">
-                <div>
-                  <span className="eyebrow muted">Eight rooms</span>
-                  <p>From the slot gallery to the keno lounge, all on one floor.</p>
+              <div className="hero-stats">
+                <div className="hero-stat">
+                  <b>08</b>
+                  <span>Rooms under one roof</span>
                 </div>
-                <div>
-                  <span className="eyebrow muted">Shared felt</span>
-                  <p>One wheel, one pair of dice, one dealer — your party plays the same round.</p>
+                <div className="hero-stat">
+                  <b>01</b>
+                  <span>Shared wheel &amp; dice</span>
                 </div>
-                <div>
-                  <span className="eyebrow muted">A private party</span>
-                  <p>Six letters, shared once. Your friends take the seats beside you.</p>
+                <div className="hero-stat">
+                  <b>10K</b>
+                  <span>Welcome chips on us</span>
                 </div>
               </div>
-            </aside>
+              <p className="fine">OAuth 2.0 · PKCE · no password reaches this app</p>
+            </div>
+
+            <div className="hero-stack">
+              <div className="hero-art">
+                <HeroArt />
+                <span className="hero-ribbon">Private floor · Est. MMXXVI</span>
+                <div className="hero-float hero-float-a">
+                  <span>Tonight</span>
+                  <b>Eight rooms open</b>
+                </div>
+                <div className="hero-float hero-float-b">
+                  <i className="live-dot" />
+                  <span>Table open</span>
+                  <b>Roulette</b>
+                </div>
+              </div>
+              <aside className="house-card">
+                <div className="house-card-head">
+                  <span className="eyebrow">The house</span>
+                  <span className="house-mark" aria-hidden="true">✦</span>
+                </div>
+                <div className="house-list">
+                  <div>
+                    <span className="house-num">01</span>
+                    <div>
+                      <strong>Eight rooms</strong>
+                      <p>From the slot gallery to the keno lounge, all on one floor.</p>
+                    </div>
+                  </div>
+                  <div>
+                    <span className="house-num">02</span>
+                    <div>
+                      <strong>Shared felt</strong>
+                      <p>One wheel, one pair of dice, one dealer — your party plays the same round.</p>
+                    </div>
+                  </div>
+                  <div>
+                    <span className="house-num">03</span>
+                    <div>
+                      <strong>A private party</strong>
+                      <p>Six letters, shared once. Your friends take the seats beside you.</p>
+                    </div>
+                  </div>
+                </div>
+              </aside>
+            </div>
           </section>
 
           <FloorSection selected={selected} onSelect={setSelected} signedIn={false} onEnter={() => openRoom(selected)} />
 
           <section className="notes">
-            <div>
-              <span className="numeral">I</span>
+            <article className="note-card">
+              <span className="numeral">II</span>
               <h3>Shared tables</h3>
               <p>
                 Roulette and craps play one round for the whole room. Blackjack, poker and baccarat keep the dealer
                 common and your hand private. Slots line up machine next to machine.
               </p>
-            </div>
-            <div>
+            </article>
+            <article className="note-card">
               <span className="numeral">III</span>
               <h3>Parties</h3>
               <p>
-                Step into any room — the table is already set. Share the six-letter party code and your friends take the
-                seats beside you; bets, spins and cards refresh for everyone, so nobody misses the turn.
+                Step into any room — the table is already set. Share the six-letter party code, or invite someone
+                without Lunemo with a single-use code. Friends take the seats beside you, and everything refreshes
+                for the whole table.
               </p>
-            </div>
-            <div>
+            </article>
+            <article className="note-card">
               <span className="numeral">IV</span>
               <h3>One account</h3>
               <p>
                 Lunemo supplies an opaque account id and a public profile. No password, no email, nothing else crosses
-                the wire. Ten thousand chips are on the house.
+                the wire. Friends without Lunemo can enter with a one-time guest invite. Ten thousand chips are on the
+                house.
               </p>
-            </div>
+            </article>
           </section>
 
           <footer className="site-foot">
-            <span>Casino Sim · Las Vegas</span>
+            <span className="site-foot-brand">
+              <b>CS</b>Casino Sim · Las Vegas
+            </span>
             <span>Play money only · 10,000 chips on the house</span>
           </footer>
         </main>
@@ -658,18 +1088,33 @@ export default function App() {
           <>
             <div className="room-head">
               <button
-                className="link"
+                className="link back-link"
                 onClick={() => {
                   setTableId(null);
                 }}
               >
-                ← Back to the room
+                <span aria-hidden="true">←</span> Back to the room
               </button>
-              <h2>{roomById(activeTable.game).name}</h2>
-              <p className="lede">
-                {roomById(activeTable.game).note} · round {activeTable.round} ·{" "}
-                {activeTable.seats.filter((s) => s.player).length}/{activeTable.seats.length} seated
-              </p>
+              <div className="room-head-row">
+                <div className="room-head-copy">
+                  <span className="eyebrow">
+                    Room {roomById(activeTable.game).numeral} · {roomById(activeTable.game).note}
+                  </span>
+                  <h2>{roomById(activeTable.game).name}</h2>
+                  <p className="lede">{roomById(activeTable.game).blurb}</p>
+                </div>
+                <div className="room-facts">
+                  <span className="fact-pill">
+                    <i className="live-dot" /> Live table
+                  </span>
+                  <span className="fact-pill">
+                    Round <b>{activeTable.round}</b>
+                  </span>
+                  <span className="fact-pill">
+                    <b>{activeTable.seats.filter((s) => s.player).length}</b> / {activeTable.seats.length} seated
+                  </span>
+                </div>
+              </div>
             </div>
             <div className="game-stack">
               <GameStage table={activeTable} meId={me.id} refresh={refresh} />
@@ -679,18 +1124,25 @@ export default function App() {
           <>
             <div className="room-head">
               <button
-                className="link"
+                className="link back-link"
                 onClick={() => {
                   setRoom(null);
                   setTableId(null);
                 }}
               >
-                ← The floor
+                <span aria-hidden="true">←</span> The floor
               </button>
-              <h2>{roomById(room).name}</h2>
-              <p className="lede">{roomById(room).blurb}</p>
-              <p className="muted" style={{ padding: "24px 0" }}>
-                Taking your seat at the {roomById(room).name.toLowerCase()} table…
+              <div className="room-head-row">
+                <div className="room-head-copy">
+                  <span className="eyebrow">
+                    Room {roomById(room).numeral} · {roomById(room).note}
+                  </span>
+                  <h2>{roomById(room).name}</h2>
+                  <p className="lede">{roomById(room).blurb}</p>
+                </div>
+              </div>
+              <p className="room-wait">
+                <span className="spinner" aria-hidden="true" /> Taking your seat at the {roomById(room).name.toLowerCase()} table…
               </p>
             </div>
           </>
@@ -707,10 +1159,13 @@ export default function App() {
             <aside className="rail">
               <PartyPanel
                 party={state?.party ?? null}
+                meId={me.id}
+                isGuest={!!me.isGuest}
                 busy={busy}
                 onCreate={() => wrap(createParty)}
                 onJoin={(code) => wrap(() => joinParty(code))}
                 onLeave={() => wrap(leaveParty)}
+                onCreateInvite={() => wrap(createGuestInvite)}
               />
               <ActivityPanel ledger={state?.ledger || []} />
             </aside>
