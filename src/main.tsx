@@ -5,7 +5,9 @@ import "./styles.css";
 import "./casino.css";
 import "./floorplan.css";
 import "./games-repair.css";
-import "./revamp.css";
+import "./revamp-a.css";
+import "./revamp-b.css";
+import "./revamp-c.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
