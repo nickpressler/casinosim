@@ -1,6 +1,16 @@
 import { createPgDatabase, ensureCasinoSchema, sessionPlayer } from "./pgdb.js";
 import { exchangeLunemoCode, lunemoSettings } from "./lunemo.js";
-import { buildState, createParty, doAction, joinParty, myPartyId, openTable, sit } from "./casino.js";
+import {
+  buildState,
+  createGuestInvite,
+  createParty,
+  doAction,
+  joinParty,
+  leaveParty,
+  openTable,
+  redeemGuestInvite,
+  sit
+} from "./casino.js";
 import type { Env } from "./types.js";
 
 const json = (data: unknown, status = 200) =>
@@ -44,6 +54,12 @@ export default {
 
       if (url.pathname === "/api/auth/lunemo/config" && req.method === "GET") {
         return json(lunemoSettings(env));
+      }
+
+      if (url.pathname === "/api/auth/guest" && req.method === "POST") {
+        const body = await readBody(req);
+        const redeemed = await redeemGuestInvite(db, String(body.code ?? ""), String(body.name ?? ""));
+        return json({ token: redeemed.token, state: await buildState(db, redeemed.player) });
       }
 
       if (url.pathname === "/api/auth/lunemo" && req.method === "POST") {
@@ -90,9 +106,12 @@ export default {
         await joinParty(db, me.id, String(body.code ?? ""));
         return json({ state: await buildState(db, me) });
       }
+      if (url.pathname === "/api/party/invites" && req.method === "POST") {
+        const invite = await createGuestInvite(db, me.id);
+        return json({ invite, state: await buildState(db, me) });
+      }
       if (url.pathname === "/api/party/leave" && req.method === "POST") {
-        const pid = await myPartyId(db, me.id);
-        if (pid) await db.query(`DELETE FROM public.casino_sim_party_members WHERE party_id=$1 AND player_id=$2`, [pid, me.id]);
+        await leaveParty(db, me.id);
         return json({ state: await buildState(db, me) });
       }
       if (url.pathname === "/api/table/open" && req.method === "POST") {
@@ -114,7 +133,7 @@ export default {
       return bad("Unknown request.", 404);
     } catch (e: any) {
       console.error("api failure", e);
-      return bad(e?.message || "Unexpected server error.");
+      return bad(e?.message || "Unexpected server error.", typeof e?.status === "number" ? e.status : 400);
     }
   }
 };
