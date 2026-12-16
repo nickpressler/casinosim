@@ -25,3 +25,5 @@ create unique index if not exists casino_sim_guest_invites_one_active
 
 create index if not exists casino_sim_guest_invites_party
   on public.casino_sim_guest_invites(party_id);
+
+grant select, insert, update, delete on table public.casino_sim_guest_invites to casino_sim_app;
