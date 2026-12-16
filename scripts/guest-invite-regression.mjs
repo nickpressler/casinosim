@@ -8,8 +8,10 @@ const {
   formatInviteCode,
   joinParty,
   leaveParty,
-  redeemGuestInvite
+  redeemGuestInvite,
+  updatePartySettings
 } = await import("../worker/parties.ts");
+const { openTable } = await import("../worker/gtables.ts");
 
 function createDb() {
   const players = new Map();
@@ -79,7 +81,7 @@ function createDb() {
         return { rows: row ? [{ is_guest: row.is_guest }] : [] };
       }
       if (q.startsWith("INSERT INTO public.casino_sim_players")) {
-        const [lunemo_sub, username, display] = params;
+        const [lunemo_sub, username, display, chips] = params;
         if ([...players.values()].some((p) => p.lunemo_sub === lunemo_sub || p.username === username)) {
           throw new Error("duplicate player");
         }
@@ -89,7 +91,7 @@ function createDb() {
           username,
           display,
           avatar: null,
-          chips: 10000,
+          chips: chips ?? 10000,
           is_guest: true,
           created_at: new Date()
         };
@@ -110,11 +112,54 @@ function createDb() {
         return { rows: m ? [{ party_id: m.party_id }] : [] };
       }
       if (q.startsWith("INSERT INTO public.casino_sim_parties")) {
-        const [code, host_id] = params;
+        const [code, host_id, starting_chips, games] = params;
         if ([...parties.values()].some((p) => p.code === code)) throw new Error("duplicate code");
-        const row = { id: next("party"), code, host_id, created_at: new Date() };
+        const row = {
+          id: next("party"),
+          code,
+          host_id,
+          starting_chips: starting_chips ?? 10000,
+          games: games ? JSON.parse(games) : ["slots", "roulette", "craps", "blackjack", "poker", "baccarat", "videopoker", "keno"],
+          created_at: new Date()
+        };
         parties.set(row.id, row);
         return { rows: [{ id: row.id }] };
+      }
+      if (q.startsWith("SELECT host_id, starting_chips, games FROM public.casino_sim_parties WHERE id=$1")) {
+        const p = parties.get(params[0]);
+        return { rows: p ? [{ host_id: p.host_id, starting_chips: p.starting_chips, games: p.games }] : [] };
+      }
+      if (q.startsWith("SELECT games FROM public.casino_sim_parties WHERE id=$1")) {
+        const p = parties.get(params[0]);
+        return { rows: p ? [{ games: p.games }] : [] };
+      }
+      if (q.startsWith("UPDATE public.casino_sim_parties SET starting_chips=$2, games=$3::jsonb WHERE id=$1")) {
+        const p = parties.get(params[0]);
+        if (p) {
+          p.starting_chips = params[1];
+          p.games = JSON.parse(params[2]);
+        }
+        return { rows: [] };
+      }
+      if (q.startsWith("UPDATE public.casino_sim_players SET chips=$2 WHERE id=$1")) {
+        const p = players.get(params[0]);
+        if (p) p.chips = params[1];
+        return { rows: [] };
+      }
+      if (q.startsWith("UPDATE public.casino_sim_players SET chips=(SELECT starting_chips FROM public.casino_sim_parties WHERE id=$1) WHERE id=$2")) {
+        const party = parties.get(params[0]);
+        const p = players.get(params[1]);
+        if (p && party) p.chips = party.starting_chips;
+        return { rows: [] };
+      }
+      if (q.startsWith("UPDATE public.casino_sim_players SET chips=$2 WHERE id IN (SELECT player_id FROM public.casino_sim_party_members WHERE party_id=$1)")) {
+        for (const m of members) {
+          if (m.party_id === params[0]) {
+            const p = players.get(m.player_id);
+            if (p) p.chips = params[1];
+          }
+        }
+        return { rows: [] };
       }
       if (q.startsWith("SELECT id FROM public.casino_sim_parties WHERE code=$1")) {
         const p = [...parties.values()].find((x) => x.code === params[0]);
@@ -170,7 +215,11 @@ function createDb() {
       }
       if (q.startsWith("SELECT i.id, i.party_id, i.code, i.used_at, i.revoked_at, i.expires_at")) {
         const inv = findInviteByCode(params[0]);
-        return { rows: inv ? [{ ...inv, party_exists: partyExists(inv.party_id) }] : [] };
+        return {
+          rows: inv
+            ? [{ ...inv, starting_chips: parties.get(inv.party_id)?.starting_chips ?? 10000, party_exists: partyExists(inv.party_id) }]
+            : []
+        };
       }
       if (q.startsWith("UPDATE public.casino_sim_guest_invites i SET used_at=now(), used_by=$2")) {
         const inv = invites.get(params[0]);
@@ -230,6 +279,55 @@ function createDb() {
         for (let i = seats.length - 1; i >= 0; i--) {
           if (seats[i].player_id === playerId && tableIds.has(seats[i].table_id)) seats.splice(i, 1);
         }
+        return { rows: [] };
+      }
+
+      if (q.startsWith("SELECT * FROM public.casino_sim_tables WHERE party_id=$1 AND game=$2 ORDER BY id LIMIT 1")) {
+        const row = [...tables.values()].find((t) => t.party_id === params[0] && t.game === params[1]);
+        return { rows: row ? [row] : [] };
+      }
+      if (q.startsWith("INSERT INTO public.casino_sim_tables (party_id, game, seats, state) VALUES")) {
+        const [party_id, game, seatsCount, state] = params;
+        const row = { id: next("table"), party_id, game, seats: seatsCount, state: JSON.parse(state), round: 1 };
+        tables.set(row.id, row);
+        return { rows: [{ id: row.id }] };
+      }
+      if (q.startsWith("INSERT INTO public.casino_sim_table_seats (table_id, seat, player_id) VALUES ($1,$2,NULL)")) {
+        const [table_id, seat] = params;
+        if (!seats.some((s) => s.table_id === table_id && s.seat === seat)) {
+          seats.push({ table_id, seat, player_id: null });
+        }
+        return { rows: [] };
+      }
+      if (q.startsWith("SELECT seat FROM public.casino_sim_table_seats WHERE table_id=$1 AND player_id=$2")) {
+        return { rows: seats.filter((s) => s.table_id === params[0] && s.player_id === params[1]).map((s) => ({ seat: s.seat })) };
+      }
+      if (q.startsWith("SELECT seat, player_id FROM public.casino_sim_table_seats WHERE table_id=$1 ORDER BY seat")) {
+        return {
+          rows: seats
+            .filter((s) => s.table_id === params[0])
+            .sort((a, b) => a.seat - b.seat)
+            .map((s) => ({ seat: s.seat, player_id: s.player_id }))
+        };
+      }
+      if (q.startsWith("SELECT * FROM public.casino_sim_tables WHERE id=$1")) {
+        const row = tables.get(params[0]);
+        return { rows: row ? [row] : [] };
+      }
+      if (q.startsWith("UPDATE public.casino_sim_table_seats SET player_id=NULL WHERE player_id=$1")) {
+        for (const s of seats) if (s.player_id === params[0]) s.player_id = null;
+        return { rows: [] };
+      }
+      if (q.startsWith("SELECT player_id FROM public.casino_sim_table_seats WHERE table_id=$1 AND seat=$2")) {
+        const s = seats.find((x) => x.table_id === params[0] && x.seat === params[1]);
+        return { rows: s ? [{ player_id: s.player_id }] : [] };
+      }
+      if (q.startsWith("UPDATE public.casino_sim_table_seats SET player_id=$1 WHERE table_id=$2 AND seat=$3")) {
+        const s = seats.find((x) => x.table_id === params[1] && x.seat === params[2]);
+        if (s) s.player_id = params[0];
+        return { rows: [] };
+      }
+      if (q.startsWith("UPDATE public.casino_sim_tables SET updated_at=now() WHERE id=$1")) {
         return { rows: [] };
       }
 
@@ -335,6 +433,59 @@ function createDb() {
   assert.equal(db.parties.has(oldParty), false);
   assert.ok(!db.sessions.has(guest2.token));
   assert.equal(db.invites.size, 0);
+}
+
+// Host rules: the host sets starting money and open games; members and guests follow them.
+{
+  const db = createDb();
+  db.addLunemo("alice", "Alice");
+  db.addLunemo("bob", "Bob");
+  const partyId = await createParty(db, "alice");
+  assert.equal(db.players.get("alice").chips, 10000);
+  assert.deepEqual(db.parties.get(partyId).games, [
+    "slots",
+    "roulette",
+    "craps",
+    "blackjack",
+    "poker",
+    "baccarat",
+    "videopoker",
+    "keno"
+  ]);
+
+  const earlyInvite = await createGuestInvite(db, "alice");
+  const earlyGuest = await redeemGuestInvite(db, earlyInvite.code, "Guest Early");
+  await assert.rejects(updatePartySettings(db, "bob", { startingChips: 5000, games: ["roulette"] }), /party/i);
+  await assert.rejects(
+    updatePartySettings(db, earlyGuest.player.id, { startingChips: 5000, games: ["roulette"] }),
+    /Lunemo/i
+  );
+  await assert.rejects(updatePartySettings(db, "alice", { startingChips: 50, games: ["roulette"] }), /Starting money/i);
+  await assert.rejects(updatePartySettings(db, "alice", { startingChips: 5000, games: [] }), /at least one game/i);
+
+  const saved = await updatePartySettings(db, "alice", { startingChips: 2500, games: ["roulette", "poker", "nope"] });
+  assert.deepEqual(saved, { startingChips: 2500, games: ["roulette", "poker"] });
+  assert.equal(db.players.get("alice").chips, 2500);
+  assert.equal(db.players.get(earlyGuest.player.id).chips, 2500);
+
+  await joinParty(db, "bob", db.parties.get(partyId).code);
+  assert.equal(db.players.get("bob").chips, 2500);
+  await assert.rejects(updatePartySettings(db, "bob", { startingChips: 1000, games: ["roulette"] }), /host/i);
+
+  const lateInvite = await createGuestInvite(db, "alice");
+  const lateGuest = await redeemGuestInvite(db, lateInvite.code, "Guest Late");
+  assert.equal(lateGuest.player.chips, 2500);
+  await assert.rejects(openTable(db, "alice", "slots"), /not open in this party/i);
+  await assert.rejects(openTable(db, lateGuest.player.id, "blackjack"), /not open in this party/i);
+  const tableId = await openTable(db, "alice", "roulette");
+  assert.ok(tableId);
+
+  const back = await updatePartySettings(db, "alice", { startingChips: 7500, games: ["poker"] });
+  assert.deepEqual(back, { startingChips: 7500, games: ["poker"] });
+  assert.equal(db.players.get("alice").chips, 7500);
+  assert.equal(db.players.get("bob").chips, 7500);
+  assert.equal(db.players.get(lateGuest.player.id).chips, 7500);
+  await assert.rejects(openTable(db, "bob", "roulette"), /not open in this party/i);
 }
 
 console.log("guest invite regression passed");
