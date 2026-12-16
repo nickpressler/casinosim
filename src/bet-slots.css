@@ -50,10 +50,113 @@
 .g-slots-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px 28px; align-items: start; padding-top: 0; }
 .g-slots-side .g-paytable { margin-bottom: 14px; }
 
+/* Keep the table and the controls together on one screen. */
+.game-stack .g-svg { max-height: min(68vh, 680px); }
+.g-stage .g-console {
+  position: sticky;
+  bottom: 10px;
+  z-index: 30;
+  background:
+    radial-gradient(420px 120px at 0% 0%, rgba(28, 86, 67, 0.32), transparent 72%),
+    linear-gradient(180deg, #10231d 0%, #08130f 100%);
+  box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.g-controls { min-width: 0; max-width: 100%; }
+.g-controls .betbar { min-width: 0; max-width: 100%; }
+
+/* roulette : locked cells, a longer easing wheel and a visible ball trail */
+.g-cell.is-locked { cursor: not-allowed; opacity: 0.78; }
+.g-cell.is-locked:hover rect { filter: none; }
+.g-wheel-rotor {
+  transition-property: transform;
+  transition-timing-function: cubic-bezier(0.08, 0.72, 0.05, 1);
+}
+.g-ball-orbit {
+  animation-name: gBallSpin;
+  animation-timing-function: cubic-bezier(0.14, 0.64, 0.12, 1);
+  animation-fill-mode: forwards;
+}
+.g-ball-halo { fill: rgba(247, 242, 231, 0.22); }
+@keyframes gBallSpin {
+  0% { transform: rotate(0deg); }
+  70% { transform: rotate(-1620deg); }
+  100% { transform: rotate(-1980deg); }
+}
+
+/* slots : rolling reels, staggered stops, and a clear win badge */
+.g-cab-window::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.5), transparent 28%, transparent 72%, rgba(0, 0, 0, 0.5));
+}
+.g-cab-reel { position: relative; overflow: hidden; }
+.g-cab-reel span { display: inline-block; }
+.g-cabinet.is-spinning .g-cab-reel.is-rolling span { animation: gReelRoll 0.16s linear infinite; filter: blur(1.2px) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6)); }
+.g-cabinet.is-spinning .g-cab-reel.is-stopped span { animation: gReelLand 0.3s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+.g-cabinet.is-spinning .g-cab-window { box-shadow: inset 0 0 26px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(226, 200, 148, 0.35); }
+@keyframes gReelRoll {
+  0% { transform: translateY(-115%) scaleY(1.12); opacity: 0.35; }
+  45% { transform: translateY(0) scaleY(1); opacity: 1; }
+  100% { transform: translateY(115%) scaleY(1.12); opacity: 0.35; }
+}
+@keyframes gReelLand {
+  0% { transform: translateY(-26px) scale(0.86); opacity: 0.3; }
+  60% { transform: translateY(4px) scale(1.08); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+.g-cab-win {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  z-index: 2;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border: 1px solid rgba(240, 216, 164, 0.65);
+  border-radius: 999px;
+  background: rgba(10, 8, 4, 0.86);
+  color: #ffe9b6;
+  font-family: var(--sans);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  box-shadow: 0 0 14px rgba(255, 208, 120, 0.35);
+  animation: gWinPop 0.32s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+@keyframes gWinPop {
+  0% { transform: translateX(-50%) scale(0.8); opacity: 0; }
+  100% { transform: translateX(-50%) scale(1); opacity: 1; }
+}
+.g-cabinet.is-big-win .g-cab-window { box-shadow: 0 0 28px rgba(255, 220, 140, 0.55), inset 0 0 18px rgba(255, 220, 140, 0.16); }
+.g-cabinet.is-big-win .g-cab-payline { background: #ffe9b6; box-shadow: 0 0 10px rgba(255, 220, 140, 0.9); }
+
 @media (max-width: 900px) {
   .g-slots { gap: 16px; }
   .g-slot-bank { gap: 10px; }
   .g-slot-bank .g-cabinet { min-width: 134px; }
   .g-slot-bank .g-cabinet.is-large { min-width: 220px; }
   .g-slots-side { grid-template-columns: 1fr; gap: 16px; }
+}
+
+@media (max-width: 700px) {
+  .game-stack .g-svg { max-height: 58vh; }
+  .g-stage .g-console { bottom: 6px; padding: 10px 12px; gap: 8px; border-radius: 15px; }
+  .g-stage .g-console .g-rules { display: none; }
+  .g-stage .g-console .g-note { font-size: 10.5px; line-height: 1.45; }
+  .g-controls { gap: 7px; }
+  .g-controls .g-btn { padding: 10px 13px; font-size: 9.5px; }
+  .bet-chip { width: 40px; height: 40px; font-size: 11px; }
+  .bet-chip span { inset: 4px; }
+  .bet-stack { flex: 1 1 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .g-cabinet.is-spinning .g-cab-reel.is-rolling span,
+  .g-cabinet.is-spinning .g-cab-reel.is-stopped span,
+  .g-ball-orbit,
+  .g-cab-win { animation: none; }
+  .g-wheel-rotor { transition-duration: 0.6s !important; }
 }
