@@ -1,5 +1,5 @@
 import type { Db } from "./pgdb.js";
-import { myPartyId } from "./parties.js";
+import { ALL_GAMES, myPartyId } from "./parties.js";
 
 export const SEATS: Record<string, number> = {
   slots: 6,
@@ -16,6 +16,11 @@ export async function openTable(db: Db, playerId: string, game: string): Promise
   const g = (game || "").toLowerCase();
   if (!SEATS[g]) throw new Error("Unknown game.");
   const partyId = await myPartyId(db, playerId);
+  if (partyId) {
+    const { rows: gp } = await db.query(`SELECT games FROM public.casino_sim_parties WHERE id=$1 LIMIT 1`, [partyId]);
+    const games = Array.isArray(gp[0]?.games) ? gp[0].games : [...ALL_GAMES];
+    if (!games.includes(g)) throw new Error("That game is not open in this party.");
+  }
 
   // One table per game per party: entering a room joins the room's table
   // instead of creating another one.
