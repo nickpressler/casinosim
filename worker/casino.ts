@@ -25,6 +25,11 @@ export async function doAction(db: Db, me: any, type: string, body: any): Promis
   if (!tableId) throw new Error("Choose a table first — open one from the floor.");
   const t = await loadTable(db, tableId);
   const game = t.game as string;
+  if (t.party_id) {
+    const { rows: gp } = await db.query(`SELECT games FROM public.casino_sim_parties WHERE id=$1 LIMIT 1`, [t.party_id]);
+    const allowed = Array.isArray(gp[0]?.games) ? gp[0].games : null;
+    if (allowed && !allowed.includes(game)) throw new Error("That game is not open in this party.");
+  }
 
   switch (`${game}:${type}`) {
     case "slots:spin":
