@@ -27,6 +27,17 @@ export function pokerRank(cards: string[]): { cat: number; tie: number[] } {
   return { cat: 0, tie: sorted };
 }
 
+export function compareRanks(a: { cat: number; tie: number[] }, b: { cat: number; tie: number[] }): number {
+  if (a.cat !== b.cat) return a.cat > b.cat ? 1 : -1;
+  const len = Math.max(a.tie.length, b.tie.length);
+  for (let i = 0; i < len; i++) {
+    const x = a.tie[i] ?? 0;
+    const y = b.tie[i] ?? 0;
+    if (x !== y) return x > y ? 1 : -1;
+  }
+  return 0;
+}
+
 export function best5(seven: string[]): { cat: number; tie: number[]; hand: string[] } {
   let best: any = null;
   for (let a = 0; a < 7; a++)
@@ -36,8 +47,7 @@ export function best5(seven: string[]): { cat: number; tie: number[]; hand: stri
           for (let e = d + 1; e < 7; e++) {
             const h = [seven[a], seven[b], seven[c], seven[d], seven[e]];
             const r = pokerRank(h);
-            if (!best || r.cat > best.cat || (r.cat === best.cat && JSON.stringify(r.tie) > JSON.stringify(best.tie)))
-              best = { ...r, hand: h };
+            if (!best || compareRanks(r, best) > 0) best = { ...r, hand: h };
           }
   return best;
 }
