@@ -126,6 +126,6 @@ export async function saveTable(db: Db, t: any) {
 
 export function requireBet(bet: number): number {
   const b = Math.floor(Number(bet));
-  if (!Number.isFinite(b) || b < 5 || b > 1000) throw new Error("Bets are 5–1,000 chips.");
+  if (!Number.isFinite(b) || b < 5 || b > 1000000) throw new Error("Bets are 5–1,000,000 chips.");
   return b;
 }
