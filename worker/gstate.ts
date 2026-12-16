@@ -46,13 +46,14 @@ export async function buildState(db: Db, me: any): Promise<any> {
       }
     }
   }
-  // tables visible: party tables + my solo tables (recent 12)
-  const { rows: tables } = partyId
+  // tables visible: party tables + my solo tables (recent 12); closed games stay out
+  const { rows: tableRows } = partyId
     ? await db.query(`SELECT * FROM public.casino_sim_tables WHERE party_id=$1 ORDER BY updated_at DESC LIMIT 12`, [partyId])
     : await db.query(
         `SELECT t.* FROM public.casino_sim_tables t JOIN public.casino_sim_table_seats s ON s.table_id=t.id WHERE s.player_id=$1 ORDER BY t.updated_at DESC LIMIT 12`,
         [me.id]
       );
+  const tables = party?.games ? tableRows.filter((t: any) => party.games.includes(t.game)) : tableRows;
   const out: any[] = [];
   for (const t of tables) {
     const { rows: seats } = await db.query(
