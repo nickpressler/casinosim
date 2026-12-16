@@ -9,7 +9,8 @@ import {
   leaveParty,
   openTable,
   redeemGuestInvite,
-  sit
+  sit,
+  updatePartySettings
 } from "./casino.js";
 import type { Env } from "./types.js";
 
@@ -98,12 +99,18 @@ export default {
         return json({ ok: true });
       }
       if (url.pathname === "/api/party/create" && req.method === "POST") {
-        await createParty(db, me.id);
+        const body = await readBody(req);
+        await createParty(db, me.id, body);
         return json({ state: await buildState(db, me) });
       }
       if (url.pathname === "/api/party/join" && req.method === "POST") {
         const body = await readBody(req);
         await joinParty(db, me.id, String(body.code ?? ""));
+        return json({ state: await buildState(db, me) });
+      }
+      if (url.pathname === "/api/party/settings" && req.method === "POST") {
+        const body = await readBody(req);
+        await updatePartySettings(db, me.id, body);
         return json({ state: await buildState(db, me) });
       }
       if (url.pathname === "/api/party/invites" && req.method === "POST") {
