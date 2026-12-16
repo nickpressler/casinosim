@@ -5,6 +5,38 @@ const INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const INVITE_LENGTH = 8;
 const INVITE_HOURS = 24;
 
+export const ALL_GAMES = ["slots", "roulette", "craps", "blackjack", "poker", "baccarat", "videopoker", "keno"] as const;
+export const DEFAULT_STARTING_CHIPS = 10000;
+export const MIN_STARTING_CHIPS = 100;
+export const MAX_STARTING_CHIPS = 1000000;
+
+export type PartySettings = { startingChips: number; games: string[] };
+
+export function normalizeStartingChips(raw: unknown): number {
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n) || n < MIN_STARTING_CHIPS || n > MAX_STARTING_CHIPS) {
+    throw new PartyError(
+      `Starting money must be between ${MIN_STARTING_CHIPS.toLocaleString()} and ${MAX_STARTING_CHIPS.toLocaleString()} chips.`,
+      400
+    );
+  }
+  return n;
+}
+
+export function normalizePartyGames(raw: unknown): string[] {
+  if (!Array.isArray(raw)) throw new PartyError("Choose at least one game for the party.", 400);
+  const picked = ALL_GAMES.filter((g) => raw.includes(g));
+  if (!picked.length) throw new PartyError("Choose at least one game for the party.", 400);
+  return picked;
+}
+
+function parsePartySettings(raw: any): PartySettings {
+  return {
+    startingChips: raw?.startingChips === undefined ? DEFAULT_STARTING_CHIPS : normalizeStartingChips(raw.startingChips),
+    games: raw?.games === undefined ? [...ALL_GAMES] : normalizePartyGames(raw.games)
+  };
+}
+
 export class PartyError extends Error {
   status: number;
   constructor(message: string, status = 400) {
@@ -96,8 +128,9 @@ export async function dissolveParty(db: Db, partyId: string): Promise<void> {
   await db.query(`DELETE FROM public.casino_sim_parties WHERE id=$1`, [partyId]);
 }
 
-export async function createParty(db: Db, playerId: string): Promise<string> {
+export async function createParty(db: Db, playerId: string, rawSettings?: any): Promise<string> {
   if (await playerIsGuest(db, playerId)) throw new PartyError("Sign in with Lunemo to create a party.", 403);
+  const settings = parsePartySettings(rawSettings);
   const old = await myPartyId(db, playerId);
   if (old) {
     const { rows } = await db.query(`SELECT host_id FROM public.casino_sim_parties WHERE id=$1 LIMIT 1`, [old]);
@@ -108,11 +141,12 @@ export async function createParty(db: Db, playerId: string): Promise<string> {
     try {
       const code = partyCode();
       const { rows } = await db.query(
-        `INSERT INTO public.casino_sim_parties (code, host_id) VALUES ($1,$2) RETURNING id`,
-        [code, playerId]
+        `INSERT INTO public.casino_sim_parties (code, host_id, starting_chips, games) VALUES ($1,$2,$3,$4::jsonb) RETURNING id`,
+        [code, playerId, settings.startingChips, JSON.stringify(settings.games)]
       );
       const id = rows[0].id;
       await db.query(`INSERT INTO public.casino_sim_party_members (party_id, player_id) VALUES ($1,$2)`, [id, playerId]);
+      await db.query(`UPDATE public.casino_sim_players SET chips=$2 WHERE id=$1`, [playerId, settings.startingChips]);
       return id;
     } catch {}
   }
@@ -128,6 +162,7 @@ export async function joinParty(db: Db, playerId: string, code: string): Promise
   if (!rows[0]) throw new PartyError("No party uses that code. Check the letters with your friend.", 400);
   const target = rows[0].id as string;
   const old = await myPartyId(db, playerId);
+  if (old === target) return target;
   if (old && old !== target) {
     const { rows: prior } = await db.query(`SELECT host_id FROM public.casino_sim_parties WHERE id=$1 LIMIT 1`, [old]);
     if (prior[0]?.host_id === playerId) await dissolveParty(db, old);
@@ -137,7 +172,43 @@ export async function joinParty(db: Db, playerId: string, code: string): Promise
     `INSERT INTO public.casino_sim_party_members (party_id, player_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
     [target, playerId]
   );
+  await db.query(
+    `UPDATE public.casino_sim_players SET chips=(SELECT starting_chips FROM public.casino_sim_parties WHERE id=$1) WHERE id=$2`,
+    [target, playerId]
+  );
   return target;
+}
+
+/** Only the host may change the party's starting money and open games. */
+export async function updatePartySettings(db: Db, playerId: string, rawSettings: any): Promise<PartySettings> {
+  if (await playerIsGuest(db, playerId)) throw new PartyError("Sign in with Lunemo to change party settings.", 403);
+  const partyId = await myPartyId(db, playerId);
+  if (!partyId) throw new PartyError("Create or join a party first.", 400);
+  const { rows } = await db.query(
+    `SELECT host_id, starting_chips, games FROM public.casino_sim_parties WHERE id=$1 LIMIT 1`,
+    [partyId]
+  );
+  if (!rows[0]) throw new PartyError("That party has ended.", 400);
+  if (rows[0].host_id !== playerId) throw new PartyError("Only the party host can change party settings.", 403);
+  const currentChips = Number(rows[0].starting_chips) || DEFAULT_STARTING_CHIPS;
+  const storedGames = Array.isArray(rows[0].games) ? ALL_GAMES.filter((g) => rows[0].games.includes(g)) : [];
+  const currentGames = storedGames.length ? storedGames : [...ALL_GAMES];
+  const settings = parsePartySettings({
+    startingChips: rawSettings?.startingChips === undefined ? currentChips : rawSettings.startingChips,
+    games: rawSettings?.games === undefined ? currentGames : rawSettings.games
+  });
+  await db.query(
+    `UPDATE public.casino_sim_parties SET starting_chips=$2, games=$3::jsonb WHERE id=$1`,
+    [partyId, settings.startingChips, JSON.stringify(settings.games)]
+  );
+  if (currentChips !== settings.startingChips) {
+    await db.query(
+      `UPDATE public.casino_sim_players SET chips=$2
+       WHERE id IN (SELECT player_id FROM public.casino_sim_party_members WHERE party_id=$1)`,
+      [partyId, settings.startingChips]
+    );
+  }
+  return settings;
 }
 
 /** A Lunemo member can leave. The host leaving dissolves the party for everyone. */
@@ -196,7 +267,7 @@ export async function createGuestInvite(db: Db, playerId: string): Promise<Guest
 
 async function findInvite(db: Db, code: string): Promise<any | null> {
   const { rows } = await db.query(
-    `SELECT i.id, i.party_id, i.code, i.used_at, i.revoked_at, i.expires_at,
+    `SELECT i.id, i.party_id, i.code, i.used_at, i.revoked_at, i.expires_at, p.starting_chips,
             (p.id IS NOT NULL) AS party_exists
      FROM public.casino_sim_guest_invites i
      LEFT JOIN public.casino_sim_parties p ON p.id=i.party_id
@@ -229,10 +300,11 @@ export async function redeemGuestInvite(
   const problem = inviteProblem(before);
   if (problem) throw new PartyError(problem, 400);
 
+  const startingChips = Math.floor(Number(before.starting_chips)) || DEFAULT_STARTING_CHIPS;
   const { rows: made } = await db.query(
-    `INSERT INTO public.casino_sim_players (lunemo_sub, username, display, avatar, is_guest)
-     VALUES ($1,$2,$3,NULL,true) RETURNING *`,
-    [`guest:${randomHex(16)}`, `guest_${randomHex(6)}`, name]
+    `INSERT INTO public.casino_sim_players (lunemo_sub, username, display, avatar, is_guest, chips)
+     VALUES ($1,$2,$3,NULL,true,$4) RETURNING *`,
+    [`guest:${randomHex(16)}`, `guest_${randomHex(6)}`, name, startingChips]
   );
   const guest = made[0];
   if (!guest) throw new PartyError("Could not create a guest seat. Try again.", 500);
