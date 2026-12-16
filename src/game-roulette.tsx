@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import type { SharedTable } from "./api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { act, type SharedTable } from "./api";
 import {
   BET_MIN,
   BetBar,
@@ -12,7 +12,6 @@ import {
   betProblem,
   fmt,
   seatChips,
-  sleep,
   useAct,
   type StageProps
 } from "./game-shared";
@@ -34,7 +33,31 @@ const sectorPath = (cx: number, cy: number, rOuter: number, rInner: number, a0: 
 
 const OUTSIDE_KINDS = ["low", "even", "red", "black", "odd", "high"];
 
-function RouletteWheel({ rotation, spinning, number, color }: { rotation: number; spinning: boolean; number: number | null; color?: string }) {
+type PendingSpin = {
+  spinId: string;
+  startedAt: number;
+  durationMs: number;
+  remainingMs?: number;
+  number: number;
+  color: string;
+  bets: SharedTable["bets"];
+};
+
+function RouletteWheel({
+  rotation,
+  spinning,
+  durationMs,
+  spinId,
+  number,
+  color
+}: {
+  rotation: number;
+  spinning: boolean;
+  durationMs: number;
+  spinId?: string;
+  number: number | null;
+  color?: string;
+}) {
   const cx = 778;
   const cy = 310;
   const r = 150;
@@ -49,7 +72,10 @@ function RouletteWheel({ rotation, spinning, number, color }: { rotation: number
         const [x, y] = polar(cx, cy, r + 7, i * 45);
         return <path key={i} d={`M ${x} ${y - 5.5} L ${x + 5.5} ${y} L ${x} ${y + 5.5} L ${x - 5.5} ${y} Z`} className="g-deflector" />;
       })}
-      <g className="g-wheel-rotor" style={{ transform: `rotate(${rotation}deg)`, transformOrigin: `${cx}px ${cy}px` }}>
+      <g
+        className="g-wheel-rotor"
+        style={{ transform: `rotate(${rotation}deg)`, transformOrigin: `${cx}px ${cy}px`, transitionDuration: `${durationMs}ms` }}
+      >
         {WHEEL.map((n, i) => {
           const a0 = i * ROULETTE_STEP - ROULETTE_STEP / 2;
           const a1 = a0 + ROULETTE_STEP;
@@ -91,7 +117,12 @@ function RouletteWheel({ rotation, spinning, number, color }: { rotation: number
         <line key={a} x1={cx} y1={cy - 27} x2={cx} y2={cy + 27} transform={`rotate(${a} ${cx} ${cy})`} className="g-turret-arm" />
       ))}
       <circle cx={cx} cy={cy} r={11} className="g-turret-knob" />
-      <g className={spinning ? "g-ball-orbit" : ""} style={{ transformOrigin: `${cx}px ${cy}px` }}>
+      <g
+        key={`ball-${spinId || "idle"}`}
+        className={spinning ? "g-ball-orbit" : ""}
+        style={{ transformOrigin: `${cx}px ${cy}px`, animationDuration: `${Math.max(500, durationMs)}ms` }}
+      >
+        <circle cx={cx} cy={cy - r * 0.86} r={7} className="g-ball-halo" />
         <circle cx={cx} cy={cy - r * 0.86} r={6.5} className="g-ball-dot" />
       </g>
       <circle cx={cx} cy={cy - r * 0.86} r={2.5} className="g-ball-pin" />
@@ -145,26 +176,22 @@ const betLabel = (kind: string, n?: number) =>
 export function RouletteStage({ table, meId, refresh }: StageProps) {
   const { busy, note, send, setNote } = useAct(table, refresh);
   const [amount, setAmount] = useState(25);
-  const [spinning, setSpinning] = useState(false);
-  const [frozen, setFrozen] = useState<SharedTable["bets"] | null>(null);
+  const pending = (table.state?.pending || null) as PendingSpin | null;
+  const spinning = Boolean(pending);
   const number = typeof table.state?.number === "number" ? table.state.number : null;
   const color = table.state?.color as string | undefined;
   const startIdx = number !== null ? WHEEL.indexOf(number) : 0;
-  const [rot, setRot] = useState(-startIdx * ROULETTE_STEP);
-  const [shown, setShown] = useState<{ n: number; color: string } | null>(number !== null ? { n: number, color: color || "" } : null);
+  const [rot, setRot] = useState(() => -startIdx * ROULETTE_STEP);
+  const [animDuration, setAnimDuration] = useState(0);
+  const handledSpin = useRef<string | null>(null);
+  const settleTimer = useRef<number | null>(null);
   const chips = seatChips(table, meId);
   const betNote = betProblem(amount, chips);
 
-  const gx = 52;
-  const gy = 132;
-  const cw = 41;
-  const ch = 44;
-
   const settled = (table.state?.lastBets ?? null) as SharedTable["bets"] | null;
+  const shown = !pending && number !== null && color ? { n: number, color } : null;
   const showResult = !spinning && !!shown && !!settled;
-  // Only a frozen snapshot that belongs to the current result may be shown.
-  const frozenOk = frozen && (spinning || !!settled) ? frozen : null;
-  const betsOnFelt = frozenOk ?? (showResult ? settled! : table.bets);
+  const betsOnFelt = pending ? pending.bets || [] : showResult ? settled! : table.bets;
   const bets = useMemo(() => {
     const m = new Map<string, { total: number; mine: boolean }>();
     for (const b of betsOnFelt) {
@@ -176,6 +203,43 @@ export function RouletteStage({ table, meId, refresh }: StageProps) {
     }
     return m;
   }, [betsOnFelt, meId]);
+
+  // One shared spin for everyone: the server stores the spin id, start time and
+  // result. Every client animates the wheel to that result, and nobody sees a
+  // win or a chip change until the ball has settled.
+  useEffect(() => {
+    if (!pending?.spinId || handledSpin.current === pending.spinId) return;
+    handledSpin.current = pending.spinId;
+    const remaining = Math.max(250, Math.min(Number(pending.remainingMs ?? pending.durationMs ?? 4200), 4200));
+    const k = WHEEL.indexOf(Number(pending.number));
+    if (k >= 0) {
+      setAnimDuration(remaining);
+      setRot((prev) => {
+        const targetMod = (((-k * ROULETTE_STEP) % 360) + 360) % 360;
+        const curMod = ((prev % 360) + 360) % 360;
+        const delta = ((targetMod - curMod) % 360 + 360) % 360;
+        const laps = Math.max(4, Math.min(7, Math.round(remaining / 750)));
+        return prev + laps * 360 + delta;
+      });
+    }
+    if (settleTimer.current) window.clearTimeout(settleTimer.current);
+    settleTimer.current = window.setTimeout(async () => {
+      try {
+        const r = await act("settle", { tableId: table.id });
+        if (r?.result?.settling) await new Promise((res) => setTimeout(res, 320));
+      } catch {
+        /* another player may have already settled the wheel */
+      }
+      await refresh();
+    }, remaining + 80);
+  }, [pending?.spinId]);
+
+  useEffect(
+    () => () => {
+      if (settleTimer.current) window.clearTimeout(settleTimer.current);
+    },
+    []
+  );
 
   const pos = (key: string): BetPos | null => {
     if (key === "s0") return { x: gx + cw / 2, y: gy + (ch * 3) / 2 };
@@ -192,6 +256,11 @@ export function RouletteStage({ table, meId, refresh }: StageProps) {
     return null;
   };
 
+  const gx = 52;
+  const gy = 132;
+  const cw = 41;
+  const ch = 44;
+
   const place = async (kind: string, n?: number) => {
     if (spinning || busy) return;
     const problem = betProblem(amount, chips);
@@ -199,10 +268,18 @@ export function RouletteStage({ table, meId, refresh }: StageProps) {
       setNote(problem);
       return;
     }
-    setFrozen(null);
-    setShown(null);
     const r = await send("bet", { kind, amount, number: n ?? -1 });
     if (r) setNote(`${fmt(amount)} on ${betLabel(kind, n)}.`);
+  };
+
+  const removeBets = async (all: boolean) => {
+    if (spinning || busy) return;
+    const r = await send("remove-bet", all ? { all: true } : {});
+    if (r?.result) {
+      setNote(
+        `Removed ${r.result.removed} ${r.result.removed === 1 ? "bet" : "bets"} · ${fmt(r.result.refund)} chips back.`
+      );
+    }
   };
 
   const spin = async () => {
@@ -211,18 +288,7 @@ export function RouletteStage({ table, meId, refresh }: StageProps) {
       setNote("Put a chip on the felt first — the whole room rides the same spin.");
       return;
     }
-    setFrozen(table.bets.slice());
-    setSpinning(true);
-    setShown(null);
-    const r = await send("spin");
-    const n = r?.result?.number;
-    if (typeof n === "number") {
-      const target = rot + 6 * 360 + (((-WHEEL.indexOf(n) * ROULETTE_STEP - rot) % 360) + 360) % 360;
-      setRot(target);
-      await sleep(4300);
-      setShown({ n, color: r.result.color });
-    }
-    setSpinning(false);
+    await send("spin");
   };
 
   const cells = (r: number, c: number) => c * 3 + (3 - r);
@@ -243,21 +309,32 @@ export function RouletteStage({ table, meId, refresh }: StageProps) {
     }
   }
 
+  const myOpenBets = table.bets.filter((b) => b.playerId === meId);
+  const myOpenTotal = myOpenBets.reduce((s, b) => s + b.amount, 0);
   const myBets = betsOnFelt.filter((b) => b.playerId === meId);
   const myStake = myBets.reduce((s, b) => s + b.amount, 0);
   const myReturn = showResult && shown ? myBets.reduce((s, b) => s + betReturn(b.kind, b.amount, b.payload, shown.n), 0) : 0;
   const myNet = myReturn - myStake;
   const resultNote = showResult && shown
-    ? `${shown.n} ${shown.color.toUpperCase()}${myStake ? ` · ${myNet >= 0 ? "+" : ""}${fmt(myNet)} chips` : ""}`
-    : null;
-  const historyShown = spinning ? (table.state?.history || []).slice(1) : table.state?.history || [];
+    ? `${shown.n} ${shown.color.toUpperCase()}${myStake ? ` · ${myNet >= 0 ? "+" : ""}${fmt(myNet)} chips${myReturn > 0 ? ` (returned ${fmt(myReturn)})` : ""}` : " · no bets on that spin"}`
+    : pending
+      ? "No more bets — the ball is rolling."
+      : null;
+  const historyShown = table.state?.history || [];
 
   return (
     <div className="g-stage">
       <svg viewBox="0 0 1000 620" className="g-svg" role="img" aria-label="Roulette table">
         <TableDefs id="rlt" />
         <TableFrame id="rlt" x={14} y={10} w={972} h={600} rx={56} />
-        <RouletteWheel rotation={rot} spinning={spinning} number={shown?.n ?? null} color={shown?.color} />
+        <RouletteWheel
+          rotation={rot}
+          spinning={spinning}
+          durationMs={animDuration || Number(pending?.remainingMs ?? 4200)}
+          spinId={pending?.spinId}
+          number={shown?.n ?? null}
+          color={shown?.color}
+        />
 
         <text x={gx} y={90} className="g-table-title">
           ROULETTE
@@ -273,7 +350,7 @@ export function RouletteStage({ table, meId, refresh }: StageProps) {
               const n = cells(r, c);
               const red = REDS.has(n);
               return (
-                <g key={`${c}-${r}`} className="g-cell" onClick={() => place("straight", n)}>
+                <g key={`${c}-${r}`} className={`g-cell ${spinning ? "is-locked" : ""}`} onClick={() => place("straight", n)}>
                   <rect x={gx + cw + c * cw} y={gy + r * ch} width={cw} height={ch} className={`g-num ${red ? "red" : "black"}`} />
                   <text x={gx + cw + c * cw + cw / 2} y={gy + r * ch + ch / 2 + 6} textAnchor="middle" className="g-num-text">
                     {n}
@@ -282,7 +359,7 @@ export function RouletteStage({ table, meId, refresh }: StageProps) {
               );
             })
           )}
-          <g className="g-cell" onClick={() => place("straight", 0)}>
+          <g className={`g-cell ${spinning ? "is-locked" : ""}`} onClick={() => place("straight", 0)}>
             <rect x={gx} y={gy} width={cw} height={ch * 3} className="g-num green" />
             <text x={gx + cw / 2} y={gy + (ch * 3) / 2 + 8} textAnchor="middle" className="g-num-text">
               0
@@ -290,7 +367,7 @@ export function RouletteStage({ table, meId, refresh }: StageProps) {
           </g>
 
           {["1st 12", "2nd 12", "3rd 12"].map((label, i) => (
-            <g key={label} className="g-cell" onClick={() => place(`dozen${i + 1}`)}>
+            <g key={label} className={`g-cell ${spinning ? "is-locked" : ""}`} onClick={() => place(`dozen${i + 1}`)}>
               <rect x={gx + cw + i * 4 * cw} y={gy + 3 * ch + 2} width={4 * cw} height={34} className="g-outside" />
               <text x={gx + cw + i * 4 * cw + 2 * cw} y={gy + 3 * ch + 24} textAnchor="middle" className="g-outside-text">
                 {label}
@@ -306,7 +383,7 @@ export function RouletteStage({ table, meId, refresh }: StageProps) {
             ["odd", "ODD"],
             ["high", "19 to 36"]
           ].map(([kind, label], i) => (
-            <g key={kind} className="g-cell" onClick={() => place(kind)}>
+            <g key={kind} className={`g-cell ${spinning ? "is-locked" : ""}`} onClick={() => place(kind)}>
               <rect
                 x={gx + cw + i * 2 * cw}
                 y={gy + 3 * ch + 40}
@@ -330,7 +407,11 @@ export function RouletteStage({ table, meId, refresh }: StageProps) {
         </g>
 
         <text x={gx + 2} y={gy + 3 * ch + 104} className="g-felt-caption">
-          {myStake > 0 ? `${fmt(myStake)} ON THE FELT` : "STACK CHIPS, THEN CLICK THE FELT TO BET THE STACK"}
+          {pending
+            ? `${fmt(myStake)} LOCKED ON THE FELT · BALL ROLLING`
+            : myOpenTotal > 0
+              ? `${fmt(myOpenTotal)} ON THE FELT · UNDO OR CLEAR BEFORE THE SPIN`
+              : "STACK CHIPS, THEN CLICK THE FELT TO BET THE STACK"}
         </text>
 
         <text x={gx + 2} y={gy + 3 * ch + 150} className="g-bead-title">
@@ -379,8 +460,13 @@ export function RouletteStage({ table, meId, refresh }: StageProps) {
               </text>
             </>
           ) : (
-            <text x={0} y={6} textAnchor="middle" className="g-result-color">
-              {spinning ? "NO MORE BETS" : "PLACE YOUR BETS"}
+            <text x={0} y={pending ? -2 : 6} textAnchor="middle" className="g-result-color">
+              {pending ? "NO MORE BETS" : "PLACE YOUR BETS"}
+            </text>
+          )}
+          {pending && (
+            <text x={0} y={16} textAnchor="middle" className="g-result-sub">
+              BALL ROLLING…
             </text>
           )}
         </g>
@@ -389,10 +475,16 @@ export function RouletteStage({ table, meId, refresh }: StageProps) {
         </text>
       </svg>
 
-      <Console rules="Straight 35:1 · Red/black, even/odd, low/high 1:1 · Dozens 2:1" note={resultNote || note}>
+      <Console rules="Straight 35:1 · Red/black, even/odd, low/high 1:1 · Dozens 2:1" note={note || resultNote}>
         <BetBar value={amount} onChange={setAmount} disabled={spinning} available={chips} />
-        <button className="g-btn gold" onClick={spin} disabled={spinning || busy}>
-          {spinning ? "No more bets…" : "Spin the wheel"}
+        <button className="g-btn ghost" onClick={() => removeBets(false)} disabled={spinning || busy || !myOpenBets.length}>
+          Undo bet
+        </button>
+        <button className="g-btn ghost" onClick={() => removeBets(true)} disabled={spinning || busy || !myOpenBets.length}>
+          Clear my bets
+        </button>
+        <button className="g-btn gold" onClick={spin} disabled={spinning || busy || !table.bets.length}>
+          {pending ? "Ball rolling…" : "Spin the wheel"}
         </button>
       </Console>
     </div>
