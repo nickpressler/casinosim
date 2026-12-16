@@ -1,8 +1,17 @@
 import type { Db } from "./pgdb.js";
 import { loadTable } from "./gtables.js";
-import { crapsBet, crapsRoll, rouletteBet, rouletteSpin, slotsSpin } from "./acts1.js";
+import { crapsBet, crapsRemoveBet, crapsRoll, rouletteBet, rouletteRemoveBet, rouletteSettle, rouletteSpin, slotsSpin } from "./acts1.js";
 import { blackjackBet, blackjackInsurance, blackjackPlay } from "./acts2.js";
-import { baccaratDeal, kenoPlay, pokerAnte, pokerShowdown, videopokerDeal, videopokerDraw } from "./acts3.js";
+import {
+  baccaratDeal,
+  baccaratRemoveBet,
+  kenoPlay,
+  pokerAnte,
+  pokerRemoveAnte,
+  pokerShowdown,
+  videopokerDeal,
+  videopokerDraw
+} from "./acts3.js";
 
 // Public engine API (unchanged): parties, tables, shared state, game actions.
 export { getChips } from "./chips.js";
@@ -36,10 +45,16 @@ export async function doAction(db: Db, me: any, type: string, body: any): Promis
       return slotsSpin(db, me, t, body);
     case "roulette:bet":
       return rouletteBet(db, me, t, body);
+    case "roulette:remove-bet":
+      return rouletteRemoveBet(db, me, t, body);
     case "roulette:spin":
       return rouletteSpin(db, me, t);
+    case "roulette:settle":
+      return rouletteSettle(db, me, t);
     case "craps:bet":
       return crapsBet(db, me, t, body);
+    case "craps:remove-bet":
+      return crapsRemoveBet(db, me, t, body);
     case "craps:roll":
       return crapsRoll(db, me, t);
     case "blackjack:bet":
@@ -52,10 +67,14 @@ export async function doAction(db: Db, me: any, type: string, body: any): Promis
       return blackjackInsurance(db, me, t, body);
     case "poker:ante":
       return pokerAnte(db, me, t, body);
+    case "poker:remove-ante":
+      return pokerRemoveAnte(db, me, t);
     case "poker:showdown":
       return pokerShowdown(db, me, t);
     case "baccarat:deal":
       return baccaratDeal(db, me, t, body);
+    case "baccarat:remove-bet":
+      return baccaratRemoveBet(db, me, t, body);
     case "videopoker:deal":
       return videopokerDeal(db, me, t, body);
     case "videopoker:draw":
