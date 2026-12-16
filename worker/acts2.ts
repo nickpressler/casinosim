@@ -18,21 +18,46 @@ const pendingInsurance = (state: any) =>
   Object.values<any>(state.hands || {}).some(
     (h) => h && h.prize === undefined && h.insuranceAvailable && !h.insuranceDecided
   );
+const handsObject = (state: any): Record<string, any> => {
+  if (!state.hands || typeof state.hands !== "object" || Array.isArray(state.hands)) state.hands = {};
+  return state.hands;
+};
+const roundIsHealthy = (state: any) =>
+  state.phase === "player" &&
+  Array.isArray(state.dealer) &&
+  state.dealer.length >= 2 &&
+  Array.isArray(state.deck) &&
+  state.deck.length >= 4 &&
+  !!state.hands &&
+  typeof state.hands === "object" &&
+  !Array.isArray(state.hands);
+const roundIsActive = (state: any) =>
+  Object.values<any>(state.hands || {}).some(
+    (h) => h && h.prize === undefined && (h.live || (h.insuranceAvailable && !h.insuranceDecided))
+  );
 
 export async function blackjackBet(db: Db, me: any, t: any, body: any): Promise<{ result?: any }> {
-  const state = t.state as any;
+  let table = t;
+  const state = table.state as any;
   const bet = requireBet(body.amount);
-  const existing = state.hands?.[me.id];
+  const hands = handsObject(state);
+  const existing = hands[me.id];
   if (existing?.live) throw new Error("Finish this hand first.");
-  if (state.phase === "player" && existing) throw new Error("Wait for this round to finish.");
+  if (state.phase === "player" && existing && roundIsActive(state)) {
+    throw new Error("Wait for this round to finish.");
+  }
+  // A settled hand with no live hands left is a leftover from an interrupted
+  // round. Start a clean round instead of locking this player out of cards.
+  const staleRound = state.phase === "player" && !!existing && !roundIsActive(state);
   if (!(await takeChips(db, me.id, bet, "blackjack", "blackjack bet"))) throw new Error("Not enough chips.");
 
-  if (state.phase !== "player" || !state.dealer?.length) {
+  if (!roundIsHealthy(state) || staleRound) {
     const d = deck();
     state.deck = d;
     state.dealer = [d.pop()!, d.pop()!];
     state.hands = {};
     state.phase = "player";
+    if (staleRound) table = { ...table, round: table.round + 1 };
   }
 
   const d = state.deck as string[];
@@ -52,11 +77,11 @@ export async function blackjackBet(db: Db, me: any, t: any, body: any): Promise<
   };
 
   await db.query(`INSERT INTO public.casino_sim_bets (table_id, player_id, round, kind, amount, payload) VALUES ($1,$2,$3,$4,$5,$6)`, [
-    t.id, me.id, t.round, "blackjack", bet, JSON.stringify({ player })
+    table.id, me.id, table.round, "blackjack", bet, JSON.stringify({ player })
   ]);
 
-  if (natural && !insuranceAvailable) return settleRound(db, t, state, me.id);
-  await saveTable(db, { ...t, state });
+  if (natural && !insuranceAvailable) return settleRound(db, table, state, me.id);
+  await saveTable(db, { ...table, state });
   return { result: { player, dealer: [state.dealer[0], "🂠"], insuranceAvailable } };
 }
 
@@ -98,8 +123,7 @@ export async function blackjackPlay(db: Db, me: any, t: any, type: string): Prom
   const state = t.state as any;
   const hand = state.hands?.[me.id];
   if (!hand) throw new Error("Place a blackjack bet first.");
-  if (hand.prize !== undefined) throw new Error("That hand is already settled.");
-  if (!hand.live) throw new Error("Place a blackjack bet first.");
+  if (hand.prize !== undefined || !hand.live) throw new Error("That hand is already finished.");
   if (state.phase !== "player") throw new Error("That round is already closed.");
   if (dealerUpcardIsAce(state.dealer || [])) {
     if (hand.insuranceAvailable && !hand.insuranceDecided) {
