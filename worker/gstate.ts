@@ -1,5 +1,5 @@
 import type { Db } from "./pgdb.js";
-import { formatInviteCode, myPartyId } from "./parties.js";
+import { ALL_GAMES, DEFAULT_STARTING_CHIPS, formatInviteCode, myPartyId } from "./parties.js";
 
 function memberRow(r: any) {
   return { id: r.id, name: r.display || r.username, sub: r.lunemo_sub, picture: r.avatar, chips: r.chips, isGuest: !!r.is_guest };
@@ -19,7 +19,17 @@ export async function buildState(db: Db, me: any): Promise<any> {
     );
     members = m.map(memberRow);
     if (p[0]) {
-      party = { id: p[0].id, code: p[0].code, hostId: p[0].host_id, members, guestInvite: null };
+      const storedGames = Array.isArray(p[0].games) ? p[0].games : [];
+      const games = ALL_GAMES.filter((g) => storedGames.includes(g));
+      party = {
+        id: p[0].id,
+        code: p[0].code,
+        hostId: p[0].host_id,
+        startingChips: Number(p[0].starting_chips) || DEFAULT_STARTING_CHIPS,
+        games: games.length ? games : [...ALL_GAMES],
+        members,
+        guestInvite: null
+      };
       if (!player.is_guest) {
         const { rows: inv } = await db.query(
           `SELECT code, expires_at FROM public.casino_sim_guest_invites
