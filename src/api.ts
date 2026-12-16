@@ -35,7 +35,15 @@ export const logout = () => request("/api/auth/logout", { method: "POST" }).catc
 
 export type GuestInvite = { code: string; expiresAt: string };
 export type PartyMember = { id: string; name: string; sub: string; picture: string | null; chips: number; isGuest?: boolean };
-export type Party = { id: string; code: string; hostId?: string; members: PartyMember[]; guestInvite?: GuestInvite | null };
+export type Party = {
+  id: string;
+  code: string;
+  hostId?: string;
+  startingChips?: number;
+  games?: string[];
+  members: PartyMember[];
+  guestInvite?: GuestInvite | null;
+};
 export type TableSeat = { seat: number; player: PartyMember | null };
 export type SharedTable = {
   id: string;
@@ -56,7 +64,10 @@ export type GameState = {
 };
 
 export const fetchState = () => request<{ state: GameState }>("/api/state");
-export const createParty = () => request<{ state: GameState }>("/api/party/create", { method: "POST" });
+export const createParty = (payload: { startingChips?: number; games?: string[] } = {}) =>
+  request<{ state: GameState }>("/api/party/create", { method: "POST", body: JSON.stringify(payload) });
+export const updatePartySettings = (payload: { startingChips: number; games: string[] }) =>
+  request<{ state: GameState }>("/api/party/settings", { method: "POST", body: JSON.stringify(payload) });
 export const joinParty = (code: string) =>
   request<{ state: GameState }>("/api/party/join", { method: "POST", body: JSON.stringify({ code }) });
 export const leaveParty = () => request<{ state: GameState }>("/api/party/leave", { method: "POST" });
