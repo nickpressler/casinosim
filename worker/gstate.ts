@@ -64,6 +64,17 @@ export async function buildState(db: Db, me: any): Promise<any> {
       `SELECT b.*, p.display AS pname FROM public.casino_sim_bets b JOIN public.casino_sim_players p ON p.id=b.player_id WHERE b.table_id=$1 AND b.round=$2 ORDER BY b.created_at`,
       [t.id, t.round]
     );
+    const rawState = t.state || {};
+    const pending = t.game === "roulette" ? rawState.pending : null;
+    const state = pending
+      ? {
+          ...rawState,
+          pending: {
+            ...pending,
+            remainingMs: Math.max(0, Number(pending.startedAt || 0) + Number(pending.durationMs || 0) - Date.now())
+          }
+        }
+      : rawState;
     out.push({
       id: t.id,
       game: t.game,
@@ -73,8 +84,8 @@ export async function buildState(db: Db, me: any): Promise<any> {
         player: s.id ? { id: s.id, name: s.display, sub: s.lunemo_sub, picture: s.avatar, chips: s.chips, isGuest: !!s.is_guest } : null
       })),
       round: t.round,
-      state: t.state,
-      bets: bets.map((b: any) => ({ playerId: b.player_id, playerName: b.pname, kind: b.kind, amount: b.amount, payload: b.payload })),
+      state,
+      bets: bets.map((b: any) => ({ id: b.id, playerId: b.player_id, playerName: b.pname, kind: b.kind, amount: b.amount, payload: b.payload })),
       members
     });
   }
