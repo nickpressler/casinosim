@@ -17,24 +17,43 @@ import {
 
 /* ——— POKER ——— */
 
+type PokerResult = {
+  dealer: { cards: string[]; hand: string; cardsBest?: string[] };
+  results: { playerId: string; name: string; bet: number; outcome: string; prize: number; hand: string; cards: string[] }[];
+  community: string[];
+};
+
 export function PokerStage({ table, meId, refresh }: StageProps) {
-  const { busy, note, send } = useAct(table, refresh);
+  const { busy, note, send, setNote } = useAct(table, refresh);
   const [amount, setAmount] = useState(50);
   const chips = seatChips(table, meId);
   const betNote = betProblem(amount, chips);
   const hands = table.state?.hands || {};
-  const community: string[] = table.state?.community || [];
+  const activeHands = Object.keys(hands).length > 0;
   const mine = hands[meId];
+  const lastResult = !activeHands ? (table.state?.lastResult as PokerResult | undefined) : undefined;
+  const community: string[] = activeHands ? table.state?.community || [] : lastResult?.community || [];
+  const dealerCards: string[] = activeHands ? table.state?.dealerCards || [] : lastResult?.dealer?.cards || [];
+  const revealDealer = !activeHands;
   const pot = Object.values<any>(hands).reduce((s, h) => s + (h.bet || 0), 0);
-  const winner = table.state?.lastWinner as { name: string; hand: string; cards: string[] }[] | undefined;
   const cx = 500;
   const cy = 265;
+  const myResult = lastResult?.results.find((r) => r.playerId === meId);
 
   const pos = (i: number) => {
     const n = Math.max(1, table.seats.length);
     const a = (-90 + (i * 360) / n) * (Math.PI / 180);
     return { x: cx + Math.cos(a) * 400, y: cy + Math.sin(a) * 205 };
   };
+
+  const removeAnte = async () => {
+    const r = await send("remove-ante");
+    if (r?.result) setNote(`Ante removed · ${fmt(r.result.refund)} chips back.`);
+  };
+
+  const lastNote = lastResult
+    ? `Dealer: ${lastResult.dealer.hand}${myResult ? ` · You ${myResult.outcome.toUpperCase()}${myResult.prize > 0 ? ` +${fmt(myResult.prize)}` : ""}` : ""}`
+    : null;
 
   return (
     <div className="g-stage">
@@ -49,8 +68,35 @@ export function PokerStage({ table, meId, refresh }: StageProps) {
           TEXAS HOLD&apos;EM
         </text>
         <text x={cx} y={186} textAnchor="middle" className="g-felt-caption">
-          NO LIMIT · SHOWDOWN AFTER THE RIVER
+          BEAT THE DEALER · SHOWDOWN AFTER THE RIVER
         </text>
+
+        {/* the house dealer's two cards */}
+        <g>
+          <text x={216} y={222} textAnchor="middle" className="g-felt-caption">
+            DEALER
+          </text>
+          {dealerCards.length ? (
+            dealerCards.map((c, i) => (
+              <CardSvg
+                key={`${i}-${c}-${revealDealer}`}
+                card={c}
+                x={190 + i * 26}
+                y={232}
+                w={38}
+                h={54}
+                rot={i ? 7 : -7}
+                down={!revealDealer}
+                delay={i * 90}
+              />
+            ))
+          ) : (
+            <>
+              <rect x={190} y={232} width={38} height={54} rx={4} className="g-card-slot" />
+              <rect x={214} y={232} width={38} height={54} rx={4} className="g-card-slot" />
+            </>
+          )}
+        </g>
 
         {Array.from({ length: 5 }, (_, i) => {
           const x = cx - 2 * 78 + i * 78;
@@ -95,7 +141,7 @@ export function PokerStage({ table, meId, refresh }: StageProps) {
                   w={38}
                   h={54}
                   rot={i ? 8 : -8}
-                  down={!isMe && !winner}
+                  down={!isMe}
                   delay={i * 90}
                 />
               ))}
@@ -103,24 +149,42 @@ export function PokerStage({ table, meId, refresh }: StageProps) {
           );
         })}
 
-        {winner && (
-          <g transform="translate(500 452)">
+        {lastResult && (
+          <g transform="translate(500 458)">
             <text textAnchor="middle" className="g-winner">
-              {winner.map((w) => `${w.name} · ${w.hand}`).join("  ·  ")}
+              {myResult
+                ? `${myResult.outcome === "win" ? "YOU WIN" : myResult.outcome === "push" ? "PUSH" : "DEALER WINS"}${myResult.prize > 0 ? ` · ${fmt(myResult.prize)}` : ""}`
+                : `DEALER · ${lastResult.dealer.hand.toUpperCase()}`}
+            </text>
+            <text y={22} textAnchor="middle" className="g-felt-caption">
+              {lastResult.results
+                .map((r) => `${r.playerId === meId ? "YOU" : r.name.split(" ")[0].toUpperCase()} ${r.outcome.toUpperCase()}${r.prize > 0 ? ` +${fmt(r.prize)}` : ""}`)
+                .join(" · ")}
             </text>
           </g>
         )}
       </svg>
 
       <Console
-        rules="Two hole cards, five shared. Ante, then showdown; best five-card hand takes the pot."
-        note={note || (mine ? "Ante is in. Call the showdown when the table is ready." : null)}
+        rules="Two hole cards, five shared, one dealer hand. Ante, then call the showdown; win pays 1:1 and a tie pushes."
+        note={note || (mine ? "Ante is in. Call the showdown when the table is ready." : lastNote)}
       >
-        <BetBar value={amount} onChange={setAmount} disabled={busy} available={chips} />
-        <button className="g-btn gold" onClick={() => send("ante", { amount })} disabled={busy || !!betNote}>
-          {amount < BET_MIN ? "Pick chips to ante" : amount > chips ? "Not enough chips" : `Ante · ${fmt(amount)}`}
+        <BetBar value={amount} onChange={setAmount} disabled={busy || !!mine} available={chips} />
+        <button className="g-btn gold" onClick={() => send("ante", { amount })} disabled={busy || !!betNote || !!mine}>
+          {mine
+            ? "Ante in"
+            : amount < BET_MIN
+              ? "Pick chips to ante"
+              : amount > chips
+                ? "Not enough chips"
+                : `Ante · ${fmt(amount)}`}
         </button>
-        <button className="g-btn ghost" onClick={() => send("showdown")} disabled={busy || !Object.keys(hands).length}>
+        {mine && (
+          <button className="g-btn ghost" onClick={removeAnte} disabled={busy}>
+            Remove ante
+          </button>
+        )}
+        <button className="g-btn ghost" onClick={() => send("showdown")} disabled={busy || !activeHands}>
           Showdown
         </button>
       </Console>
@@ -143,6 +207,7 @@ export function BaccaratStage({ table, meId, refresh }: StageProps) {
   const score = (cards: string[]) => cards.reduce((s, c) => s + Math.min(rankValue(c) === 11 ? 1 : rankValue(c), 10), 0) % 10;
   const bets = table.bets.filter((b) => b.kind.startsWith("baccarat-"));
   const pendingBets = winner ? [] : bets;
+  const myPending = pendingBets.filter((b) => b.playerId === meId);
   const totals = {
     player: pendingBets.filter((b) => b.kind === "baccarat-player").reduce((s, b) => s + b.amount, 0),
     banker: pendingBets.filter((b) => b.kind === "baccarat-banker").reduce((s, b) => s + b.amount, 0),
@@ -153,18 +218,27 @@ export function BaccaratStage({ table, meId, refresh }: StageProps) {
   const myPrize = mySettled.reduce((s, r) => s + r.prize, 0);
   const myStake = mySettled.reduce((s, r) => s + r.bet, 0);
 
-  const place = () => {
-    if (busy || winner) return;
+  const place = async () => {
+    if (busy) return;
     const problem = betProblem(amount, chips);
     if (problem) {
       setNote(problem);
       return;
     }
-    send("deal", { amount, side });
+    await send("deal", { amount, side });
   };
   const dealCoup = () => {
     if (busy || !pendingBets.length) return;
     send("deal", { resolve: true });
+  };
+  const removeBets = async (all: boolean) => {
+    if (busy || !myPending.length) return;
+    const r = await send("remove-bet", all ? { all: true } : {});
+    if (r?.result) {
+      setNote(
+        `Removed ${r.result.removed} ${r.result.removed === 1 ? "bet" : "bets"} · ${fmt(r.result.refund)} chips back.`
+      );
+    }
   };
 
   const box = (x: number, y: number, w: number, h: number, kind: "player" | "banker" | "tie", label: string, odds: string) => {
@@ -280,7 +354,7 @@ export function BaccaratStage({ table, meId, refresh }: StageProps) {
 
         <text x={500} y={486} textAnchor="middle" className="g-felt-sub">
           {winner
-            ? `LAST HAND · ${winner.toUpperCase()} · ${settled.length} ${settled.length === 1 ? "BET" : "BETS"} SHARED IT`
+            ? `LAST HAND · ${winner.toUpperCase()} · ${settled.length} ${settled.length === 1 ? "BET" : "BETS"} SHARED IT · PLACE A BET FOR THE NEXT COUP`
             : pendingBets.length
               ? `${pendingBets.length} ${pendingBets.length === 1 ? "BET" : "BETS"} WAITING · DEAL ONE SHARED COUP`
               : "SIX SEATS · PLACE A BET, THEN DEAL ONE SHARED COUP"}
@@ -288,8 +362,18 @@ export function BaccaratStage({ table, meId, refresh }: StageProps) {
       </svg>
 
       <Console rules="Every bet in the current coup rides one shared hand. Closest to nine wins." note={note}>
-        <BetBar value={amount} onChange={setAmount} disabled={busy || !!winner} available={chips} />
-        <button className="g-btn ghost" onClick={place} disabled={busy || !!winner || !!betNote}>
+        <BetBar value={amount} onChange={setAmount} disabled={busy} available={chips} />
+        {myPending.length > 0 && (
+          <>
+            <button className="g-btn ghost" onClick={() => removeBets(false)} disabled={busy}>
+              Undo bet
+            </button>
+            <button className="g-btn ghost" onClick={() => removeBets(true)} disabled={busy}>
+              Clear my bets
+            </button>
+          </>
+        )}
+        <button className="g-btn ghost" onClick={place} disabled={busy || !!betNote}>
           {amount < BET_MIN ? "Pick chips to bet" : amount > chips ? "Not enough chips" : `Bet · ${fmt(amount)} on ${side}`}
         </button>
         <button className="g-btn gold" onClick={dealCoup} disabled={busy || !pendingBets.length}>
