@@ -26,6 +26,9 @@ export function BlackjackStage({ table, meId, refresh }: StageProps) {
   const dealer: string[] = table.state?.dealer?.length ? table.state.dealer : [];
   const hideHole = phase === "player";
   const mine = hands[meId];
+  // Keep the last dealt cards on screen while the refreshed table state arrives.
+  const [preview, setPreview] = useState<string[] | null>(null);
+  const displayHand = mine ?? (preview && preview.length === 2 ? { cards: preview, bet: amount, live: phase === "player" } : null);
   const dealerUpAce = dealer[0]?.startsWith("A") ?? false;
   const unresolvedInsurance = Object.values<any>(hands).filter(
     (h) => h && h.prize === undefined && h.insuranceAvailable && !h.insuranceDecided
@@ -48,6 +51,11 @@ export function BlackjackStage({ table, meId, refresh }: StageProps) {
     const r = await send(type, extra);
     const res = r?.result;
     if (!res) return r;
+    if (Array.isArray(res.player)) {
+      setPreview(res.player);
+    } else if (type === "stand" || type === "double") {
+      setPreview(null);
+    }
     if (res.insurance === "accepted") setNote(`Insurance accepted · ${fmt(res.amount)} chips.`);
     else if (res.insurance === "declined") setNote("Insurance declined.");
     else if (res.outcome === "dealer blackjack") {
@@ -132,8 +140,8 @@ export function BlackjackStage({ table, meId, refresh }: StageProps) {
 
         {table.seats.map((s) => {
           const p = seatPos(s.seat);
-          const h = s.player ? hands[s.player.id] : null;
           const isMe = s.player?.id === meId;
+          const h = s.player ? (isMe ? displayHand : hands[s.player.id]) : null;
           const cards: string[] = h?.cards || [];
           const cw = 44;
           const step = 17;
@@ -212,7 +220,14 @@ export function BlackjackStage({ table, meId, refresh }: StageProps) {
 
       <Console
         rules="Blackjack pays 3:2 · Dealer stands on all 17s · Insurance costs half the bet and pays 2:1 · Split not offered"
-        note={note || (waiting ? "The shoe is open until every hand at this table is finished." : null)}
+        note={
+          note ||
+          (displayHand?.cards?.length
+            ? `${displayHand.cards.join(" ")} · ${handTotal(displayHand.cards)}${mine?.outcome ? ` · ${mine.outcome.toUpperCase()}` : ""}${mine?.prize !== undefined ? (mine.prize > 0 ? ` · PAID ${fmt(mine.prize)}` : " · NO PAY") : ""}`
+            : waiting
+              ? "The shoe is open until every hand at this table is finished."
+              : null)
+        }
       >
         <BetBar value={amount} onChange={setAmount} disabled={!!mine?.live || busy || insuranceOpen} available={chips} />
         {mine?.live && !mineOffer ? (
