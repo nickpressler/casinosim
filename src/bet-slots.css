@@ -1,0 +1,59 @@
+/* Stacked-chip bet builder and slot-machine bank layout, loaded after roulette.css. */
+
+.betbar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.bet-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.bet-chip-count {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  z-index: 1;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid rgba(240, 216, 164, 0.75);
+  background: #1a1308;
+  color: var(--brass-light, #f0d59a);
+  font-family: var(--sans);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+.bet-stack { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-height: 30px; }
+.bet-stack-chips { font-family: var(--sans); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint, #a8a08e); }
+.bet-stack-total { font-family: var(--display); font-size: 19px; line-height: 1; letter-spacing: 0.04em; color: var(--brass-light, #f0d59a); }
+.bet-stack-empty { font-family: var(--sans); font-size: 10px; letter-spacing: 0.08em; color: var(--faint, #a8a08e); }
+.bet-stack-btn {
+  border: 1px solid rgba(226, 200, 148, 0.28);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.25);
+  color: rgba(243, 238, 228, 0.78);
+  padding: 5px 10px;
+  font-family: var(--sans);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.bet-stack-btn:hover:not(:disabled) { border-color: rgba(226, 200, 148, 0.6); color: var(--brass-light, #f0d59a); }
+.bet-stack-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.g-slots { display: flex; flex-direction: column; gap: 20px; }
+.g-slot-bank { display: flex; align-items: stretch; gap: 12px; overflow-x: auto; padding: 2px 2px 8px; scrollbar-width: thin; }
+.g-slot-bank .g-cabinet { flex: 1 1 0; min-width: 144px; }
+.g-slot-bank .g-cabinet.is-large { flex: 1.7 1 0; min-width: 240px; }
+.g-slots-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px 28px; align-items: start; padding-top: 0; }
+.g-slots-side .g-paytable { margin-bottom: 14px; }
+
+@media (max-width: 900px) {
+  .g-slots { gap: 16px; }
+  .g-slot-bank { gap: 10px; }
+  .g-slot-bank .g-cabinet { min-width: 134px; }
+  .g-slot-bank .g-cabinet.is-large { min-width: 220px; }
+  .g-slots-side { grid-template-columns: 1fr; gap: 16px; }
+}
