@@ -397,12 +397,14 @@ export function FloorPlan({
   active,
   onPick,
   tables,
-  presence
+  presence,
+  disabled
 }: {
   active: string | null;
   onPick: (id: string) => void;
   tables?: Record<string, number>;
   presence?: Record<string, RoomPresence>;
+  disabled?: string[];
 }) {
   return (
     <svg className="floorplan" viewBox="0 0 1200 780" role="group" aria-label="Casino floor plan">
@@ -452,10 +454,11 @@ export function FloorPlan({
         const count = tables?.[room.id] ?? 0;
         const people = presence?.[room.id]?.members ?? [];
         const spots = seatSpots(room.id, b, Math.max(people.length, 1));
+        const closed = !!disabled?.includes(room.id);
         return (
           <g
             key={room.id}
-            className={`fp-room${active === room.id ? " is-active" : ""}`}
+            className={`fp-room${active === room.id ? " is-active" : ""}${closed ? " is-closed" : ""}`}
             style={{ animationDelay: `${index * 55}ms` }}
             onClick={() => onPick(room.id)}
             onKeyDown={(e) => {
@@ -466,7 +469,7 @@ export function FloorPlan({
             }}
             role="button"
             tabIndex={0}
-            aria-label={`${room.name} — ${room.note}`}
+            aria-label={`${room.name} — ${closed ? "closed in this party" : room.note}`}
           >
             <rect x={b.x} y={b.y} width={b.w} height={b.h} className="fp-hit" />
             <rect x={b.x + 2} y={b.y + 2} width={b.w - 4} height={b.h - 4} rx={8} className="fp-room-carpet" />
@@ -483,7 +486,7 @@ export function FloorPlan({
               {room.name}
             </text>
             <text x={b.x + b.w - 20} y={b.y + b.h - 22} textAnchor="end" className="fp-room-note">
-              {room.note}
+              {closed ? "Closed" : room.note}
             </text>
 
             {count > 0 && (
