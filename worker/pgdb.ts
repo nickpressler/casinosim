@@ -58,7 +58,8 @@ export async function ensureCasinoSchema(db: Db): Promise<void> {
     token text PRIMARY KEY,
     player_id uuid NOT NULL REFERENCES public.casino_sim_players(id) ON DELETE CASCADE,
     created_at timestamptz NOT NULL DEFAULT now(),
-    expires_at timestamptz NOT NULL DEFAULT now() + interval '30 days'
+    expires_at timestamptz NOT NULL DEFAULT now() + interval '30 days',
+    guest_invite_id uuid
   );
   CREATE TABLE IF NOT EXISTS public.casino_sim_parties (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -118,12 +119,6 @@ export async function ensureCasinoSchema(db: Db): Promise<void> {
     used_by uuid REFERENCES public.casino_sim_players(id) ON DELETE SET NULL,
     revoked_at timestamptz
   );
-  ALTER TABLE public.casino_sim_parties ADD COLUMN IF NOT EXISTS starting_chips integer NOT NULL DEFAULT 10000;
-  ALTER TABLE public.casino_sim_parties ADD COLUMN IF NOT EXISTS games jsonb NOT NULL DEFAULT '["slots","roulette","craps","blackjack","poker","baccarat","videopoker","keno"]'::jsonb;
-  ALTER TABLE public.casino_sim_players ADD COLUMN IF NOT EXISTS is_guest boolean NOT NULL DEFAULT false;
-  ALTER TABLE public.casino_sim_sessions ADD COLUMN IF NOT EXISTS guest_invite_id uuid REFERENCES public.casino_sim_guest_invites(id) ON DELETE CASCADE;
-  CREATE UNIQUE INDEX IF NOT EXISTS casino_sim_guest_invites_one_active ON public.casino_sim_guest_invites(party_id) WHERE used_at IS NULL AND revoked_at IS NULL;
-  CREATE INDEX IF NOT EXISTS casino_sim_guest_invites_party ON public.casino_sim_guest_invites(party_id);
   `);
 }
 
