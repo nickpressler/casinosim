@@ -52,7 +52,7 @@ export type SharedTable = {
   seats: TableSeat[];
   round: number;
   state: any;
-  bets: { playerId: string; playerName: string; kind: string; amount: number; payload: any }[];
+  bets: { id?: string; playerId: string; playerName: string; kind: string; amount: number; payload: any }[];
   members: PartyMember[];
 };
 
