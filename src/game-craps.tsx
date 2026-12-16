@@ -94,6 +94,8 @@ export function CrapsStage({ table, meId, refresh }: StageProps) {
   const mineFor = (kinds: CrapsZoneKind[]) => stakes.filter((s) => s.playerId === meId && kinds.includes(s.kind)).reduce((sum, s) => sum + s.amount, 0);
   const totalOnLine = totalFor(["pass"]);
   const hasLine = stakes.some((s) => ["pass", "dont", "come"].includes(s.kind));
+  const mineStakes = stakes.filter((s) => s.playerId === meId);
+  const mineOpenTotal = mineStakes.reduce((sum, s) => sum + s.amount, 0);
 
   useEffect(() => {
     if (!rolling) setFaces(table.state?.dice || [1, 6]);
@@ -111,6 +113,15 @@ export function CrapsStage({ table, meId, refresh }: StageProps) {
     if (r?.result?.stake) setLastRoll(`${fmt(amount)} on ${kind.toUpperCase()} · waiting for the next roll`);
   };
   const place = () => placeKind("pass");
+
+  const removeBets = async (all: boolean) => {
+    if (rolling || busy || !mineStakes.length) return;
+    const r = await send("remove-bet", all ? { all: true } : {});
+    if (r?.result) {
+      setLastRoll(null);
+      setNote(`Removed ${r.result.removed} ${r.result.removed === 1 ? "bet" : "bets"} · ${fmt(r.result.refund)} chips back.`);
+    }
+  };
 
   const roll = async () => {
     if (rolling || busy) return;
@@ -294,9 +305,19 @@ export function CrapsStage({ table, meId, refresh }: StageProps) {
 
       <Console
         rules="Pass, don't-pass, come, field, odds and big 6/8 all ride the same roll. Field pays 2:1 on 2 or 12; odds pay true odds."
-        note={note || (table.state?.history?.length ? `Last rolls · ${table.state.history.slice(0, 5).join(" · ")}` : null)}
+        note={
+          note ||
+          (mineOpenTotal > 0 ? `${fmt(mineOpenTotal)} of open bets on the table · Undo or Clear before the next roll.` : null) ||
+          (table.state?.history?.length ? `Last rolls · ${table.state.history.slice(0, 5).join(" · ")}` : null)
+        }
       >
         <BetBar value={amount} onChange={setAmount} disabled={rolling} available={chips} />
+        <button className="g-btn ghost" onClick={() => removeBets(false)} disabled={rolling || busy || !mineStakes.length}>
+          Undo bet
+        </button>
+        <button className="g-btn ghost" onClick={() => removeBets(true)} disabled={rolling || busy || !mineStakes.length}>
+          Clear my bets
+        </button>
         <button className="g-btn ghost" onClick={place} disabled={rolling || busy || !!betNote}>
           {amount < BET_MIN ? "Pick chips to bet" : amount > chips ? "Not enough chips" : `Pass line · ${fmt(amount)}`}
         </button>
