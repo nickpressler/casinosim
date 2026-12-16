@@ -14,7 +14,8 @@ export {
   joinParty,
   leaveParty,
   myPartyId,
-  redeemGuestInvite
+  redeemGuestInvite,
+  updatePartySettings
 } from "./parties.js";
 export { buildState } from "./gstate.js";
 export { openTable, sit } from "./gtables.js";
