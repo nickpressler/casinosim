@@ -13,6 +13,7 @@ import {
   redeemGuestInvite,
   setToken,
   sitAt,
+  updatePartySettings,
   type GameState,
   type PartyMember,
   type SharedTable
@@ -22,11 +23,24 @@ import { FloorPlan, ROOMS, type Room, type RoomPresence } from "./floorplan";
 import { AnimatedNumber, Celebration, type Win } from "./flair";
 import { GameStage } from "./games";
 import "./games-repair.css";
+import "./party-settings.css";
 
 type Member = NonNullable<GameState["party"]>["members"][number];
 type Party = NonNullable<GameState["party"]>;
 
 const roomById = (id: string | null): Room => ROOMS.find((r) => r.id === id) ?? ROOMS[0];
+
+const GAME_LABELS: Record<string, string> = {
+  slots: "Slots",
+  roulette: "Roulette",
+  craps: "Craps",
+  blackjack: "Blackjack",
+  poker: "Poker",
+  baccarat: "Baccarat",
+  videopoker: "Video Poker",
+  keno: "Keno"
+};
+const ALL_GAME_IDS = Object.keys(GAME_LABELS);
 
 function inviteFromUrl(): string {
   try {
@@ -314,7 +328,8 @@ function FloorSection({
   signedIn,
   onEnter,
   counts,
-  presence
+  presence,
+  games
 }: {
   selected: string;
   onSelect: (id: string) => void;
@@ -322,8 +337,10 @@ function FloorSection({
   onEnter: () => void;
   counts?: Record<string, number>;
   presence?: Record<string, RoomPresence>;
+  games?: string[] | null;
 }) {
   const room = roomById(selected);
+  const roomOpen = !games || games.includes(room.id);
   const here = presence?.[room.id];
   const found = here && here.members.length ? null : Object.entries(presence || {}).find(([, v]) => v.members.length > 0);
   const where = here && here.members.length ? { room, data: here } : found ? { room: roomById(found[0]), data: found[1] } : null;
@@ -340,14 +357,30 @@ function FloorSection({
         <p className="muted">Eight rooms, one roof. Choose a room on the plan. The gold line marks your table.</p>
       </div>
       <div className="floor-frame">
-        <FloorPlan active={room.id} onPick={onSelect} tables={counts} presence={presence} />
+        <FloorPlan
+          active={room.id}
+          onPick={onSelect}
+          tables={counts}
+          presence={presence}
+          disabled={games ? ROOMS.filter((r) => !games.includes(r.id)).map((r) => r.id) : []}
+        />
         <div className="floor-list">
-          {ROOMS.map((r) => (
-            <button key={r.id} className={r.id === room.id ? "is-active" : ""} onClick={() => onSelect(r.id)} aria-pressed={r.id === room.id}>
-              {r.name}
-              <span>{r.numeral}</span>
-            </button>
-          ))}
+          {ROOMS.map((r) => {
+            const open = !games || games.includes(r.id);
+            return (
+              <button
+                key={r.id}
+                className={`${r.id === room.id ? "is-active" : ""}${open ? "" : " is-closed"}`}
+                onClick={() => onSelect(r.id)}
+                aria-pressed={r.id === room.id}
+                disabled={!open}
+                title={open ? undefined : "Not open in this party"}
+              >
+                {r.name}
+                <span>{r.numeral}</span>
+              </button>
+            );
+          })}
         </div>
         <div className="floor-readout">
           <div className="readout-main">
@@ -378,9 +411,9 @@ function FloorSection({
             </div>
           </div>
           <div className="readout-actions">
-            <span className="stakes">{room.stakes}</span>
-            <button className="btn btn-enter" onClick={onEnter}>
-              <span>{signedIn ? "Enter the room" : "Sign in to play"}</span>
+            <span className="stakes">{roomOpen ? room.stakes : "Closed in this party"}</span>
+            <button className="btn btn-enter" onClick={onEnter} disabled={!roomOpen}>
+              <span>{!roomOpen ? "Not open in this party" : signedIn ? "Enter the room" : "Sign in to play"}</span>
               <b aria-hidden="true">→</b>
             </button>
           </div>
@@ -569,7 +602,8 @@ function PartyPanel({
   onCreate,
   onJoin,
   onLeave,
-  onCreateInvite
+  onCreateInvite,
+  onSaveSettings
 }: {
   party: Party | null;
   meId: string;
@@ -579,11 +613,21 @@ function PartyPanel({
   onJoin: (code: string) => void;
   onLeave: () => void;
   onCreateInvite: () => void;
+  onSaveSettings: (startingChips: number, games: string[]) => void;
 }) {
   const [code, setCode] = useState("");
   const [copied, setCopied] = useState(false);
   const isHost = !!party && party.hostId === meId;
   const guestInvite = party?.guestInvite ?? null;
+  const [chipsInput, setChipsInput] = useState(String(party?.startingChips ?? 10000));
+  const [gameDraft, setGameDraft] = useState<string[]>(party?.games ?? ALL_GAME_IDS);
+  const gamesKey = (party?.games ?? ALL_GAME_IDS).join(",");
+  useEffect(() => {
+    setChipsInput(String(party?.startingChips ?? 10000));
+    setGameDraft(party?.games ?? ALL_GAME_IDS);
+  }, [party?.id, party?.startingChips, gamesKey]);
+  const chipNum = Math.floor(Number(chipsInput));
+  const chipsValid = Number.isFinite(chipNum) && chipNum >= 100 && chipNum <= 1000000;
 
   const copyInvite = async () => {
     if (!guestInvite) return;
@@ -669,6 +713,63 @@ function PartyPanel({
               </span>
             ))}
           </div>
+          {isHost && (
+            <div className="party-settings">
+              <div className="guest-invite-head">
+                <div>
+                  <span className="mini-label">Party rules</span>
+                  <strong>Starting money &amp; games</strong>
+                </div>
+                <span className="invite-badge">Host</span>
+              </div>
+              <label className="party-setting-field" htmlFor="party-starting-chips">
+                <span>Starting money</span>
+                <div className="party-chips-input">
+                  <input
+                    id="party-starting-chips"
+                    type="number"
+                    min={100}
+                    max={1000000}
+                    step={100}
+                    value={chipsInput}
+                    onChange={(e) => setChipsInput(e.target.value)}
+                    disabled={busy}
+                  />
+                  <span>chips each</span>
+                </div>
+              </label>
+              <div className="party-game-grid" role="group" aria-label="Games open in this party">
+                {ALL_GAME_IDS.map((g) => {
+                  const on = gameDraft.includes(g);
+                  return (
+                    <button
+                      key={g}
+                      type="button"
+                      className={`party-game-toggle${on ? " is-on" : ""}`}
+                      aria-pressed={on}
+                      onClick={() =>
+                        setGameDraft((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g]))
+                      }
+                      disabled={busy}
+                    >
+                      {GAME_LABELS[g]}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                className="btn small guest-invite-create"
+                onClick={() => onSaveSettings(chipNum, gameDraft)}
+                disabled={busy || !chipsValid || !gameDraft.length}
+              >
+                Save party rules
+              </button>
+              <p className="invite-hint">
+                Starting money applies to every member when saved. Only selected games open in this party.
+              </p>
+            </div>
+          )}
           {!isGuest && (
             <div className="guest-invite-box">
               <div className="guest-invite-head">
@@ -778,6 +879,14 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cfg]);
 
+  const partyGames = state?.party?.games ?? null;
+  const partyGamesKey = partyGames ? partyGames.join(",") : "";
+  useEffect(() => {
+    if (!partyGames || !partyGames.length) return;
+    if (!partyGames.includes(selected)) setSelected(partyGames[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state?.party?.id, partyGamesKey]);
+
   const me = state?.me;
   const tables = state?.tables || [];
   const activeTable = tables.find((t) => t.id === tableId) || null;
@@ -837,6 +946,10 @@ export default function App() {
   const openRoom = (id: string) => {
     setSelected(id);
     if (!me) return signIn();
+    if (state?.party?.games && !state.party.games.includes(id)) {
+      setError("That game is not open in this party.");
+      return;
+    }
     wrap(async () => {
       const r = await openTable(id);
       if (r?.tableId) {
@@ -938,7 +1051,7 @@ export default function App() {
                       />
                     </div>
                     <div className="guest-form-field">
-                      <label htmlFor="guest-name">Your name</label>
+                      <label htmlFor="guest-name">Guest name</label>
                       <input
                         id="guest-name"
                         value={guestName}
@@ -1053,8 +1166,8 @@ export default function App() {
               <h3>One account</h3>
               <p>
                 Lunemo supplies an opaque account id and a public profile. No password, no email, nothing else crosses
-                the wire. Friends without Lunemo can enter with a one-time guest invite. Ten thousand chips are on the
-                house.
+                the wire. Friends without Lunemo can enter with a one-time guest invite. The host chooses the starting
+                stack and open rooms.
               </p>
             </article>
           </section>
@@ -1063,7 +1176,7 @@ export default function App() {
             <span className="site-foot-brand">
               <b>CS</b>Casino Sim · Las Vegas
             </span>
-            <span>Play money only · 10,000 chips on the house</span>
+            <span>Play money only · Starting stacks set by the host</span>
           </footer>
         </main>
       </>
@@ -1155,6 +1268,7 @@ export default function App() {
               onEnter={() => openRoom(selected)}
               counts={counts}
               presence={presence}
+              games={partyGames}
             />
             <aside className="rail">
               <PartyPanel
@@ -1166,6 +1280,9 @@ export default function App() {
                 onJoin={(code) => wrap(() => joinParty(code))}
                 onLeave={() => wrap(leaveParty)}
                 onCreateInvite={() => wrap(createGuestInvite)}
+                onSaveSettings={(startingChips, games) =>
+                  wrap(() => updatePartySettings({ startingChips, games }))
+                }
               />
               <ActivityPanel ledger={state?.ledger || []} />
             </aside>
